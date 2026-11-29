@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""AlfDROID's homepage on :8000, and on the internet at AlfFUNNEL's plain address, behind
+"""AlfDROID's homepage on :8000, and on the internet at droid-serve's plain address, behind
 the radio's key: a card per service, each with its tailnet link and, where Funnel
 publishes it, its public link. The tailnet links use the name the page was opened with;
-the public address comes from AlfFUNNEL's Tailscale, so it stays out of the repo."""
+the public address comes from droid-serve's Tailscale, so it stays out of the repo."""
 import html
 import http.server
 import json
@@ -18,7 +18,7 @@ KEY = Path("~/.local/share/radio/key").expanduser()
 
 
 def public_name():
-    """AlfFUNNEL's full name, such as alffunnel.<tailnet>.ts.net, or None while it is down."""
+    """droid-serve's full name, such as droid-serve.<tailnet>.ts.net, or None while it is down."""
     try:
         out = subprocess.run([str(TSBIN), f"--socket={TS}", "status", "--json"],
                              capture_output=True, text=True, timeout=5).stdout
