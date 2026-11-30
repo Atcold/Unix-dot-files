@@ -15,7 +15,7 @@
 - Images, photos and scans: read them yourself with Read; never build an OCR pipeline. Read every page I supplied.
 - PDFs:
   - Open PDFs with `~/.settings/Scripts/pdf-show a.pdf b.pdf …`: side by side on the screen next to the terminal; by day in Skim, which reloads itself on every rebuild, and after sunset in Preview with dark appearance.
-  - Open a PDF once per session. After a rebuild it is already open in front of me: rebuild only, never open it again.
+  - Open a PDF once per session. After a rebuild it is already open in front of me: rebuild only, never open it again. Skim reloads by itself; Preview loads the new version only when its window comes to the front, so after a rebuild in Preview tell me to click its window.
   - I read it myself. After an edit, give the page and a few words only.
 - When taking in Skim comments, save an annotated copy in Scratch before rebuilding. Once the comments are addressed, clear those annotations from the updated PDF and verify that Skim shows the new version without the old comments.
 - PDFs in `~/Dropbox` carry my e-ink annotations:
