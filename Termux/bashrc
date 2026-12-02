@@ -17,4 +17,9 @@ fi
 name=$(sed -n 's/^PRETTY_HOSTNAME=//p' $PREFIX/etc/machine-info 2>/dev/null | tr -d '"')
 user=$(sed -n 's/^PRETTY_USERNAME=//p' $PREFIX/etc/machine-info 2>/dev/null | tr -d '"')
 
+# htop as root on a rooted phone, because Android hides the CPU counters from apps
+if [ -e /debug_ramdisk/su ] || [ -e /sbin/su ] || [ -e /system/bin/su ]; then
+    htop() { su -c "sh $HOME/.settings/Termux/htop-root $*"; }
+fi
+
 source "$HOME/.settings/Bash/bashrc"

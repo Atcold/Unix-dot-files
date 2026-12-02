@@ -1,0 +1,14 @@
+# htop as root, started by htop() in Termux/bashrc, from GuzDROID's guzdroid/4-htop.sh.
+# Root's htop gets no signal when the terminal is resized, so a small loop watches the size
+# and tells it. Without the mouse, a tap opens the keyboard.
+P=/data/data/com.termux/files/usr
+exec 3<&0
+(
+  s=$($P/bin/stty size <&3)
+  while kill -0 $$ 2>/dev/null; do
+    sleep 0.5
+    n=$($P/bin/stty size <&3)
+    [ "$n" != "$s" ] && s=$n && kill -WINCH $$
+  done
+) >/dev/null 2>&1 &
+exec $P/bin/htop --no-mouse "$@"
