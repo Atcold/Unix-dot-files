@@ -10,6 +10,8 @@ import secrets
 import subprocess
 from pathlib import Path
 
+import status
+
 PORT = 8000
 PAGE = Path(__file__).with_name("index.html")
 TS = Path("~/.local/share/tailscale/tailscaled.sock").expanduser()
@@ -66,7 +68,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if path != "/":
+        if path not in ("/", "/status"):
             self.send_error(404)
             return
         # Tailnet requests pass. A request through Funnel needs the key: given once as ?k=,
@@ -89,15 +91,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # Through Funnel the page's own host is the public one; the tailnet links name the droid
         host = "alfdroid" if public else html.escape(self.headers.get("Host", "alfdroid").rsplit(":", 1)[0])
         name = public_name()
-        # The address may break only after a dot or before the port, never inside a word
-        shown = name.replace(".", ".<wbr>") + "<wbr>:8443"
-        # The link carries the key, because a home-screen shortcut keeps its own cookies and
-        # has never been given rk; the page is only served on the tailnet or to the key's holders
+        if path == "/status":
+            # Built on each visit, for the tailnet only: it shows the droid's inner addresses
+            if public:
+                self.send_error(404)
+                return
+            self.reply(status.page(name).encode())
+            return
         k = key()
-        link = f"https://{name}:8443/" + (f"?k={k}" if k else "")
-        radio = (f'<a href="{html.escape(link)}">public<small>{shown}</small></a>' if name else "")
-        body = (PAGE.read_text().replace("%%HOST%%", host)
-                .replace("%%RADIO_PUBLIC%%", radio).encode())
+
+        def public_link(port):
+            """A Funnel link with the key, because a home-screen shortcut keeps its own cookies;
+            the page is only served on the tailnet or to the key's holders. The address may
+            break only after a dot or before the port, never inside a word."""
+            if not name:
+                return ""
+            link = f"https://{name}:{port}/" + (f"?k={k}" if k else "")
+            shown = name.replace(".", ".<wbr>") + f"<wbr>:{port}"
+            return f'<a href="{html.escape(link)}">public<small>{shown}</small></a>'
+
+        system = ("" if public else '<div class=card style="--c:#bebada"><h2>System</h2>'
+                  '<p>Services, battery, and network</p><div class=links><a href="/status">'
+                  'status<small>built when opened</small></a></div></div>')
+        self.reply(PAGE.read_text().replace("%%HOST%%", host)
+                   .replace("%%RADIO_PUBLIC%%", public_link(8443))
+                   .replace("%%CUCINA_PUBLIC%%", public_link(10000))
+                   .replace("%%SYSTEM%%", system).encode())
+
+    def reply(self, body):
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Cache-Control", "no-cache")
