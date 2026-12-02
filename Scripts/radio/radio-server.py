@@ -1142,6 +1142,14 @@ stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="tru
 </svg>"""
 
 
+def favicon_svg():
+    """The tab icon: the page's radio drawing, 2 units higher so it sits in the middle of its
+    square, in a darker teal when the browser's theme is light, where #8dd3c7 hardly shows."""
+    return (svg_icon().replace('viewBox="0 0 48 48"', 'viewBox="0 2 48 48"')
+            .replace('aria-hidden="true">', 'aria-hidden="true">\n<style>@media '
+                     '(prefers-color-scheme: light){svg{stroke:#1b9e77}}</style>', 1))
+
+
 def page(radio, host):
     menu_rows, station_list = [], []
     for st in radio.stations:
@@ -1487,7 +1495,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     lines.append(f'http://{host}:{WEB_PORT}{self.radio.mount(st)}')
             self.reply(200, "\n".join(lines) + "\n", "audio/x-mpegurl")
         elif path == "/favicon.ico":
-            self.reply(200, svg_icon(), "image/svg+xml")
+            self.reply(200, favicon_svg(), "image/svg+xml")
         else:
             self.reply(404, "not found", "text/plain")
 
