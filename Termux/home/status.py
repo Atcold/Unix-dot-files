@@ -77,7 +77,7 @@ def page(public_name):
     ssid = next((m[1] for l in root if (m := re.search(r'SSID: "?([^",]+)', l))), "?")
 
     try:
-        bat = json.loads(run(["timeout", "3", "termux-battery-status"]))
+        bat = json.loads(run(["timeout", "10", "termux-battery-status"], 12))
         state = bat["status"].lower().replace("_", " ")
         battery = f'{bat["percentage"]}%, {state}, {bat["temperature"]:.0f} °C, health {bat["health"].lower()}'
     except Exception:
@@ -86,7 +86,7 @@ def page(public_name):
     total, avail = (int(mem[k].split()[0]) * 1024 for k in ("MemTotal", "MemAvailable"))
     disk = shutil.disk_usage(os.path.expanduser("~"))
     try:
-        wifi = json.loads(run(["timeout", "4", "termux-wifi-connectioninfo"]))
+        wifi = json.loads(run(["timeout", "10", "termux-wifi-connectioninfo"], 12))
         wifi = f'{ssid}, {wifi["ip"]}, {wifi["rssi"]} dBm, {wifi["link_speed_mbps"]} Mb/s'
     except Exception:
         wifi = ssid
