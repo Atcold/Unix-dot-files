@@ -60,7 +60,11 @@ def services(public_name):
                 note += ", on" if s.get("powered") else ", off"
             except Exception:
                 pass
-        if running and not up:
+        if name == "droid-serve" and running and not public_name:
+            # Its process runs before it logs in; without a name Funnel serves nothing
+            up = False
+            note += ", not logged in"
+        elif running and not up:
             note += ", not answering"
         rows.append((up, name, f":{port}" if port else "", note))
     return rows
