@@ -15,6 +15,19 @@ PAGE = Path(__file__).with_name("index.html")
 TS = Path("~/.local/share/tailscale/tailscaled.sock").expanduser()
 TSBIN = Path("~/.local/bin/tailscale").expanduser()
 KEY = Path("~/.local/share/radio/key").expanduser()
+APP_ICON = Path("~/.local/share/home/app-icon.png").expanduser()
+
+# The tab icon: the Android robot's head in pink, drawn in the radio icon's line style; a
+# light browser theme gets a darker pink, which shows on its grey tabs. The robot is
+# modified from work created and shared by Google, under CC BY 3.0.
+ICON = b"""<svg width="40" height="40" viewBox="0 0 48 48" fill="none" stroke="currentColor"
+stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<style>svg{color:#fccde5}@media (prefers-color-scheme: light){svg{color:#e7298a}}</style>
+<path d="M6 35a18 18 0 0 1 36 0Z"/>
+<line x1="12.8" y1="21" x2="6.9" y2="12.5"/><line x1="35.2" y1="21" x2="41.1" y2="12.5"/>
+<circle cx="16.4" cy="27" r="2.2" fill="currentColor" stroke="none"/>
+<circle cx="31.6" cy="27" r="2.2" fill="currentColor" stroke="none"/>
+</svg>"""
 
 
 def public_name():
@@ -38,6 +51,21 @@ def key():
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         path, _, query = self.path.partition("?")
+        if path in ("/favicon.ico", "/apple-touch-icon.png"):
+            # The home-screen icon is a PNG drawn from ICON on the Mac (see the README)
+            body, ctype = ICON, "image/svg+xml"
+            if path == "/apple-touch-icon.png":
+                try:
+                    body, ctype = APP_ICON.read_bytes(), "image/png"
+                except OSError:
+                    self.send_error(404)
+                    return
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if path != "/":
             self.send_error(404)
             return
@@ -61,7 +89,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # Through Funnel the page's own host is the public one; the tailnet links name the droid
         host = "alfdroid" if public else html.escape(self.headers.get("Host", "alfdroid").rsplit(":", 1)[0])
         name = public_name()
-        radio = (f'<a href="https://{name}:8443/">public<small>{name}:8443</small></a>' if name else "")
+        # The address may break only after a dot or before the port, never inside a word
+        shown = name.replace(".", ".<wbr>") + "<wbr>:8443"
+        # The link carries the key, because a home-screen shortcut keeps its own cookies and
+        # has never been given rk; the page is only served on the tailnet or to the key's holders
+        k = key()
+        link = f"https://{name}:8443/" + (f"?k={k}" if k else "")
+        radio = (f'<a href="{html.escape(link)}">public<small>{shown}</small></a>' if name else "")
         body = (PAGE.read_text().replace("%%HOST%%", host)
                 .replace("%%RADIO_PUBLIC%%", radio).encode())
         self.send_response(200)
