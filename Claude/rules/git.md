@@ -9,7 +9,7 @@
 - But I am the tester: for anything I have to try (config, bindings, scripts, apps), apply it, restart what needs restarting, tell me what to try, and commit only after my OK. No self-checks of your own fix.
 - A clear bug fix (a layout glitch, a crash) is committed and pushed at once, without announcing it.
 - One commit per theme, amended until the theme is done, then pushed; pull on the other Mac when it’s reachable.
-- The vault `~/md-Wiki`, `.git` included, lives in Obsidian’s iCloud folder, so both Macs share one repository. Push it from one Mac only, and never pull it on the other.
+- The vault `~/md-Wiki`, `.git` included, lives in Obsidian’s iCloud folder, so both Macs share one repository: pull and push it from whichever Mac you are on, like any repo. Only the other Mac's step of pulling after a push doesn't apply, because it already has the change.
 - No separate `git status` after `git add`: `git add <files> && git commit -m …`. Never chain `commit` and `push` into one hidden command.
 - Tool repos hold tools only: none of my data, real paths, hosts or names; examples use placeholders. `git grep` for my identifiers before committing.
 - Never commit binaries (PDFs, PNGs, renders, notebook output). Exception: images a lesson needs in learning-with-claude. Images for a GitHub issue are uploaded in the browser, never hosted in a repo.
