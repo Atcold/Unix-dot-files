@@ -105,7 +105,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             the page is only served on the tailnet or to the key's holders. The address may
             break only after a dot or before the port, never inside a word."""
             if not name:
-                return ""
+                # droid-serve is down or not logged in: say so where the link would be
+                return '<span class=down>public<small>down: droid-serve is not logged in</small></span>'
             link = f"https://{name}:{port}/" + (f"?k={k}" if k else "")
             shown = name.replace(".", ".<wbr>") + f"<wbr>:{port}"
             return f'<a href="{html.escape(link)}">public<small>{shown}</small></a>'
