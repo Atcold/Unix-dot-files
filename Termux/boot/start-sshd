@@ -2,3 +2,6 @@
 # Run by Termux:Boot when the phone starts: keep the processor awake, start the SSH server
 termux-wake-lock
 sshd
+# Tailscale is the always-on VPN, yet Android can leave it off after a boot, and then the
+# tailnet cannot reach the droid: ask the app to connect, as root, once the boot has settled.
+setsid -f sh -c 'sleep 30; su -c "am broadcast -a com.tailscale.ipn.CONNECT_VPN -n com.tailscale.ipn/.IPNReceiver"' > /dev/null 2>&1 < /dev/null

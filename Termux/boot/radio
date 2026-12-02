@@ -6,8 +6,15 @@
 python3 $HOME/.settings/Scripts/radio/radio-server.py up
 # droid-serve: a second Tailscale, built in Termux and run without root, whose Funnel puts
 # the homepage and the radio on the internet; its login and Funnel setting live in its state folder.
+# Started before Wi-Fi is up, it pauses and never logs in, so it waits until Tailscale's
+# server answers (up to 5 min), in the background so the other boot scripts go on.
 TS=$HOME/.local/share/tailscale
-if [ -x $HOME/.local/bin/tailscaled ] && ! pgrep -f "bin/tailscaled " > /dev/null; then
-    setsid -f $HOME/.local/bin/tailscaled --tun=userspace-networking --statedir=$TS \
-        --socket=$TS/tailscaled.sock --port=0 > $TS/tailscaled.log 2>&1 < /dev/null
+if [ -x $HOME/.local/bin/tailscaled ] && ! pgrep -f "bin/[t]ailscaled " > /dev/null; then
+    setsid -f sh -c '
+        for i in $(seq 60); do
+            python3 -c "import socket; socket.create_connection((\"controlplane.tailscale.com\", 443), 3)" 2>/dev/null && break
+            sleep 5
+        done
+        exec $HOME/.local/bin/tailscaled --tun=userspace-networking --statedir=$0 \
+            --socket=$0/tailscaled.sock --port=0' $TS > $TS/tailscaled.log 2>&1 < /dev/null
 fi
