@@ -1,0 +1,17 @@
+#!/bin/sh
+# CUPS filter: PDF in, ZjStream for the HP Color LaserJet CP1215 out.
+# CUPS calls it as: job user title copies options [file]
+# The CUPS sandbox hides /opt/homebrew, so gs, gsed and gs's libraries are bundled here.
+D=/Library/Printers/foo2zjs
+export PATH=$D:/usr/bin:/bin
+export GS_LIB=$D/share/Resource/Init:$D/share/lib:$D/share/Resource/Font:$D/share/fonts
+export FONTCONFIG_FILE=/dev/null
+tmp="${TMPDIR:-/tmp}/cp1215-$$.pdf"
+if [ -n "$6" ]; then cp "$6" "$tmp"; else cat > "$tmp"; fi
+color=-c
+case " $5 " in *ColorModel=Gray*) color="" ;; esac
+echo "INFO: foo2hp2600-wrapper -p9 -z1 $color -d1" >&2
+foo2hp2600-wrapper -p9 -z1 $color -d1 "$tmp"
+status=$?
+rm -f "$tmp"
+exit $status
