@@ -27,7 +27,7 @@ KINDS = {"machine": rgb("#8dd3c7"), "program": rgb("#fb8072"), "port": rgb("#fff
          "file": rgb("#bebada"), "format": rgb("#fccde5"),
          "section": TITLE}   # a section takes the title's colour
 NAMES = {}   # name -> kind, from the deck's '@ ' lines
-LABEL = "\033[1m" + rgb("#b3de69")   # the left column of a two-column table: bold green
+LABEL = rgb("#b3de69")   # the left column of a two-column table: green
 TAB = rgb("#bc80bd")   # a key name, such as [Tab] or [Return]: purple
 TEXT, DIM, RESET = "\033[0m", "\033[2m", "\033[0m"
 PROMPT = "\033[1;32m"   # the $ of my bash prompt: bold green
