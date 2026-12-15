@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Add the missing pinyin caron letters to Cascadia Code / Caskaydia Cove.
+"""Patch Cascadia Code / Caskaydia Cove for the terminal: pinyin, Mac key symbols, ligatures.
 
     uv run --with fonttools --quiet python \
-        Projects/tech-projects/second-brain/scripts/patch_pinyin_font.py \
+        Scripts/patch_cascadia_font.py \
         ~/Library/Fonts/CaskaydiaCoveNerdFont-ExtraLight.ttf
 
 Cascadia Code covers U+01CD/U+01CE (Ǎ ǎ) and then stops: U+01CF through U+01DC
@@ -42,15 +42,26 @@ hyphen, `<`, `>` or `|`, and the rest follow. Taking the hyphen out of that
 look-ahead leaves plain runs alone, while `->`, `<--` and `|--` still join; the
 cost is that `-->` shows as a dash and then a joined `->`.
 
-The patched font is written beside the original with a new family name, so it
+The Mac key symbols ⌘ ⌥ ⇧ ⌃ are missing too, from Cascadia and from the Nerd Font
+icons, which live in the Private Use Area. The terminal borrows them from a wider
+face and they spill over the next letter, so ⌘P shows the P under the ⌘. Menlo,
+the Mac's own monospaced font, has all four on the same 2048-unit em; they are
+copied from it, scaled to Cascadia's cell and centred in it. Menlo is Apple's, so
+the patched font is for this machine only, and where Menlo is absent (Termux) the
+step is skipped.
+
+The patched font is written beside the original as its own family, AlfFONT, so it
 installs alongside rather than fighting the original in the font cache.
 """
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
-from fontTools.ttLib import TTFont
+from fontTools.pens.transformPen import TransformPen
+from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.ttLib import TTCollection, TTFont
 from fontTools.ttLib.tables import otTables
 from fontTools.ttLib.tables._g_l_y_f import Glyph, GlyphComponent
 
@@ -90,6 +101,47 @@ NO_LIGATURE = {
     "less_less_equal_middle.seq", "less_less_equal_end.seq",
     "hyphen_hyphen.liga", "hyphen_hyphen_hyphen.liga",
 }
+
+
+# The Mac key symbols, copied from Menlo: command, option, shift, control.
+SYMBOLS = [0x2318, 0x2325, 0x21E7, 0x2303]
+MENLO = Path("/System/Library/Fonts/Menlo.ttc")
+
+
+def add_symbols(font, source):
+    """Copy SYMBOLS from Menlo, scaled to this font's cell; return the characters added."""
+    if not source.exists():
+        return []
+    style = font["name"].getDebugName(2) or ""
+    # Menlo.ttc holds Regular, Bold, Italic, Bold Italic; the symbols stay upright.
+    menlo = TTCollection(source).fonts[1 if re.search("Bold", style) else 0]
+    width = font["hmtx"]["a"][0]
+    src_cmap, src_glyphs = menlo.getBestCmap(), menlo.getGlyphSet()
+    glyf, hmtx, cmap = font["glyf"], font["hmtx"], font.getBestCmap()
+    added = []
+    for cp in SYMBOLS:
+        if cp in cmap or cp not in src_cmap:
+            continue
+        src = src_cmap[cp]
+        scale = width / menlo["hmtx"][src][0]
+        # Draw scaled, then centre the ink in the cell.
+        pen = TTGlyphPen(None)
+        src_glyphs[src].draw(TransformPen(pen, (scale, 0, 0, scale, 0, 0)))
+        g = pen.glyph()
+        g.recalcBounds(glyf)
+        dx = round((width - (g.xMax - g.xMin)) / 2 - g.xMin)
+        pen = TTGlyphPen(None)
+        src_glyphs[src].draw(TransformPen(pen, (scale, 0, 0, scale, dx, 0)))
+        name = f"uni{cp:04X}"
+        glyph = pen.glyph()
+        glyph.recalcBounds(glyf)
+        glyf[name] = glyph
+        hmtx[name] = (width, glyph.xMin)
+        for table in font["cmap"].tables:
+            if table.isUnicode():
+                table.cmap[cp] = name
+        added.append(chr(cp))
+    return added
 
 
 def ink_bounds(glyf, name):
@@ -188,7 +240,7 @@ def no_plain_hyphen_runs(font):
     return changed
 
 
-def build(font, out_path, family_suffix):
+def build(font, out_path, family):
     glyf = font["glyf"]
     hmtx = font["hmtx"]
     cmap = font.getBestCmap()
@@ -245,41 +297,42 @@ def build(font, out_path, family_suffix):
         added.append((name, chr(cp), base, mark, dx, dy))
 
     unligated = drop_ligatures(font, NO_LIGATURE) + no_plain_hyphen_runs(font)
+    symbols = add_symbols(font, MENLO)
 
-    # A distinct family name so it installs alongside the original instead of
-    # colliding with it in the font cache.
-    name_tbl = font["name"]
-    for rec in name_tbl.names:
-        if rec.nameID in (1, 4, 16):
+    # A family of its own, so it installs alongside the original instead of
+    # colliding with it in the font cache: every Caskaydia name becomes `family`.
+    for rec in font["name"].names:
+        if rec.nameID in (1, 3, 4, 6, 16):
             val = rec.toUnicode()
-            if family_suffix not in val:
-                rec.string = f"{val} {family_suffix}"
-        elif rec.nameID == 6:  # PostScript name: no spaces allowed
-            rec.string = rec.toUnicode() + family_suffix.replace(" ", "")
+            for old in ("CaskaydiaCove Nerd Font", "CaskaydiaCove NF", "CaskaydiaCoveNF"):
+                val = val.replace(old, family)
+            rec.string = val
 
     font.save(out_path)
-    return added, skipped, unligated
+    return added, skipped, unligated, symbols
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("font", type=Path)
     ap.add_argument("--out", type=Path)
-    ap.add_argument("--suffix", default="Pinyin")
+    ap.add_argument("--family", default="AlfFONT")
     args = ap.parse_args()
 
     if not args.font.exists():
         sys.exit(f"no such font: {args.font}")
-    out = args.out or args.font.with_name(
-        f"{args.font.stem}-{args.suffix.lower()}{args.font.suffix}")
+    # CaskaydiaCoveNerdFont-ExtraLight.ttf -> AlfFONT-ExtraLight.ttf, beside it
+    style = args.font.stem.rsplit("-", 1)[-1]
+    out = args.out or args.font.with_name(f"{args.family}-{style}{args.font.suffix}")
 
     font = TTFont(args.font, fontNumber=0)
-    added, skipped, unligated = build(font, out, args.suffix)
+    added, skipped, unligated, symbols = build(font, out, args.family)
 
     for name, ch, base, mark, dx, dy in added:
         print(f"  + {ch}  {name:10s} = {base} + {mark}  @({dx},{dy})")
     for name, why in skipped:
         print(f"  - {name:10s} skipped: {why}")
+    print(f"  Mac key symbols from Menlo: {' '.join(symbols) or 'none (no Menlo, or already there)'}")
     print(f"  {unligated} ligature rule(s) for <=, <<= and runs of hyphens turned off")
     print(f"\n{len(added)} glyph(s) added -> {out}")
 

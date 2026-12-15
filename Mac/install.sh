@@ -14,23 +14,25 @@ ln -sfn $HOME/Dropbox/Apps/taskwarrior/config $HOME/.config/task
 echo 'Done.'
 
 
-echo 'Adding the pinyin letters to the terminal font'
+echo 'Making AlfFONT, the terminal font'
 
-# Cascadia Code covers U+01CD/U+01CE and then stops, so the third tone of i, o and u and
-# all four tones of ü have no glyph -- the terminal substitutes a proportional face
-# mid-word and the column drifts. The patch assembles them from pieces the font already
-# has and writes a "... Pinyin" family beside the original, which is the family
-# Monokai.terminal asks for. It also turns off the <= and <<= ligatures, drawn as
-# less-or-equal where Verilog means assignment. uv supplies fonttools without installing
-# it system-wide. Every face Terminal draws with is patched, the italic and bold ones
-# too, or the Pinyin family has none and Terminal loses italics.
+# AlfFONT is Cascadia's Nerd Font with what the terminal needs added. Cascadia Code
+# covers U+01CD/U+01CE and then stops, so the third tone of i, o and u and all four
+# tones of ü have no glyph: the terminal substitutes a proportional face mid-word and
+# the column drifts. The Mac key symbols ⌘ ⌥ ⇧ ⌃ are missing too, and the borrowed ones
+# spill over the next letter. Scripts/patch_cascadia_font.py assembles the pinyin
+# letters from pieces the font already has, copies the four symbols from Menlo, turns
+# off the <= and <<= ligatures, and writes an AlfFONT family beside the original, which
+# is the family Monokai.terminal asks for. uv supplies fonttools without installing it
+# system-wide. Every face Terminal draws with is patched, the italic and bold ones too,
+# or AlfFONT has none and Terminal loses italics.
 for FACE in ExtraLight ExtraLightItalic Bold BoldItalic; do
     FONT="$HOME/Library/Fonts/CaskaydiaCoveNerdFont-$FACE.ttf"
     if [ -f "$FONT" ]; then
         uv run --with fonttools --quiet python \
-            "$(dirname "$0")/../Scripts/patch_pinyin_font.py" "$FONT"
+            "$(dirname "$0")/../Scripts/patch_cascadia_font.py" "$FONT"
     else
-        echo "Skipping the pinyin patch: $FONT is not installed."
+        echo "Skipping AlfFONT $FACE: $FONT is not installed."
     fi
 done
 

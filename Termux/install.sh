@@ -19,12 +19,13 @@ mkdir -p $HOME/.termux/boot
 rm -f $HOME/.termux/boot/start-sshd
 ln -s $(pwd)/boot/start-sshd $HOME/.termux/boot/start-sshd
 
-# The terminal font: Cascadia's ExtraLight Nerd Font face with the pinyin patch from
-# Scripts/, as on the Mac. Termux takes one font file and derives bold and italic from it.
+# The terminal font: AlfFONT, Cascadia's ExtraLight Nerd Font face patched by Scripts/,
+# as on the Mac, without the Mac key symbols, which come from Menlo. Termux takes one
+# font file and derives bold and italic from it.
 FONT_TMP="$(mktemp -d)"
 curl -L https://github.com/ryanoasis/nerd-fonts/releases/latest/download/CascadiaCode.tar.xz | tar xJf - -C "$FONT_TMP"
-uv run --with fonttools --quiet python ../Scripts/patch_pinyin_font.py "$FONT_TMP/CaskaydiaCoveNerdFont-ExtraLight.ttf"
-cp "$FONT_TMP/CaskaydiaCoveNerdFont-ExtraLight-pinyin.ttf" $HOME/.termux/font.ttf
+uv run --with fonttools --quiet python ../Scripts/patch_cascadia_font.py "$FONT_TMP/CaskaydiaCoveNerdFont-ExtraLight.ttf"
+cp "$FONT_TMP/AlfFONT-ExtraLight.ttf" $HOME/.termux/font.ttf
 rm -rf "$FONT_TMP"
 termux-reload-settings
 
