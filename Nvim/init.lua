@@ -25,6 +25,12 @@ vim.opt.softtabstop = 4
 -- a heading on <CR> (it checks vim.g.markdown_folding) instead of falling through.
 vim.g.markdown_folding = 1
 
+-- CUPS's configuration files (printers.conf, cupsd.conf, …) are laid out like Apache's:
+-- `<Printer name>` blocks with one `Key value` per line. Neovim has no CUPS file type, and
+-- `apache` knows only Apache's own keys, so the generic `apachestyle` colours them.
+vim.filetype.add({ pattern = { ["/etc/cups/.*%.conf"] = "apachestyle",
+                               ["/private/etc/cups/.*%.conf"] = "apachestyle" } })
+
 -- Plugins: personal/general ones here, the Obs-mode bundle's specs spread in after.
 local specs = {
   -- Key hints: press <leader> (\) and a popup lists the available mappings
