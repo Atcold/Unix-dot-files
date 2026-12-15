@@ -128,11 +128,12 @@ def is_code(line):
 
 
 def table_row(line):
-    """A diagram line; in a two-column row, the label before the gap is bold lavender."""
+    """A diagram line: in a two-column row the label before the gap is green, and
+    `code spans` are orange, as in prose."""
     m = re.match(r"(\s*)(\S(?:.*?\S)?)(\s{2,}\S.*)$", line)
     if not m:
-        return paint(line, TEXT)
-    return m[1] + LABEL + paint(m[2], LABEL) + TEXT + paint(m[3], TEXT)
+        return prose([line])[0]
+    return m[1] + LABEL + paint(m[2], LABEL) + TEXT + prose([m[3]])[0]
 
 
 def layout(s, width, note):

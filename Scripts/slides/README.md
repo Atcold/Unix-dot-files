@@ -14,7 +14,7 @@ The panes then show their numbers, as after the tmux prefix and `q`, and the one
 
 ## Decks
 
-Slides are separated by `---`. In a slide, `# ` starts the title, `$ ` a command that `$` runs, `% ` a command you type yourself, `! ` a step to follow, with keys in square brackets, `> ` a note shown once the command has run, and `| ` a line drawn as it is, for diagrams. Any other line is text, with `code` in backticks. A slide without a title is a title slide, whose `| ` lines and the line under them take the title's colour.
+Slides are separated by `---`. In a slide, `# ` starts the title, `$ ` a command that `$` runs, `% ` a command you type yourself, `! ` a step to follow, with keys in square brackets, `> ` a note shown once the command has run, and `| ` a line drawn as it is, for diagrams, where `code` in backticks is orange too and, in a two-column row, the label before the gap of two or more spaces is green. Any other line is text, with `code` in backticks. A slide without a title is a title slide, whose `| ` lines and the line under them take the title's colour.
 
 Lines such as `@ machine: linserv1, AlfDROID` at the top list names by kind (machine, program, port, file, format, section), and every slide shows them in the colour of their kind. A section is the name of a part of the deck, shown in the title's colour, so a list of the parts matches the title slides that open them.
 
