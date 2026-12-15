@@ -7,7 +7,8 @@ Without a pane, the panes show their numbers, as after the tmux prefix and q,
 and the one you press is the shell.
 
 Keys: $ runs the slide's command (again if pressed again), n or Return goes
-to the next slide, b goes back, and q quits.
+to the next slide, b goes back, and q quits. A command that starts with a machine,
+written `$@AlfMAC3 lpstat -v`, runs in the window's pane whose prompt is on AlfMAC3.
 
 After an edit, pkill -USR1 -f '/slides(\.py)? ' reloads the deck, or this script if it changed, on the same
 slide. The deck format is in README.md, next to this file.
@@ -90,13 +91,16 @@ def command(line, width, mark="$"):
 def parse(path):
     slides = []
     for block in open(path).read().split("\n---\n"):
-        s = {"title": "", "text": [], "cmd": None, "type": False, "note": [], "keys": []}
+        s = {"title": "", "text": [], "cmd": None, "host": None, "type": False, "note": [], "keys": []}
         for line in block.strip().splitlines():
             if line.startswith("@ "):
                 kind, _, names = line[2:].partition(":")
                 NAMES.update({n.strip(): kind.strip() for n in names.split(",")})
             elif line.startswith("# "):
                 s["title"] = line[2:]
+            elif re.match(r"\$@[\w-]+ ", line):   # $@machine: run in the pane on that machine
+                host, _, s["cmd"] = line[2:].partition(" ")
+                s["host"], s["type"] = host, False
             elif line[:2] in ("$ ", "% "):
                 s["cmd"], s["type"] = line[2:], line[0] == "%"
             elif line.startswith("! "):
@@ -113,10 +117,20 @@ def tmux(*args):
     return subprocess.run(["tmux", *args], capture_output=True, text=True).stdout.strip()
 
 
-def at_prompt(pane):
-    """The pane ends in the two-line prompt, 'user@machine folder' then '$', here or over ssh."""
+def prompt_host(pane):
+    """The machine of the pane's two-line prompt, 'user@machine folder' then '$',
+    here or over ssh; None when the pane is not at that prompt."""
     lines = [l for l in tmux("capture-pane", "-p", "-t", pane).splitlines() if l.strip()]
-    return len(lines) > 1 and lines[-1].strip() == "$" and bool(re.match(r"\w+@\w+ ", lines[-2]))
+    m = len(lines) > 1 and lines[-1].strip() == "$" and re.match(r"\w+@([\w-]+) ", lines[-2])
+    return m[1] if m else None
+
+
+def target(s, pane):
+    """The pane for the slide's command: the shell pane, or the pane at a prompt on its machine."""
+    if not s["host"]:
+        return pane if prompt_host(pane) else None
+    panes = [pane] + tmux("list-panes", "-F", "#{pane_id}").split()
+    return next((p for p in panes if (prompt_host(p) or "").lower() == s["host"].lower()), None)
 
 
 def clear_line(pane):
@@ -183,9 +197,10 @@ def draw(s, i, n, state):
     width = min(cols - 8, 100)
     lines = layout(s, width, state == "ran")
     if state == "busy":
-        lines += [(TEXT, ""), (NOTE, "The shell pane is not at a prompt. Finish what runs there, then press $.")]
+        where = f"No pane is at a prompt on {s['host']}" if s["host"] else "The shell pane is not at a prompt"
+        lines += [(TEXT, ""), (NOTE, where + ". Finish what runs there, or open one, then press $.")]
     if s["cmd"] and not s["type"]:
-        run = "run again" if state == "ran" else "run below"
+        run = "run again" if state == "ran" else f"run on {s['host']}" if s["host"] else "run below"
         foot = f"$  {run}      n  next      b  back      q  quit"
     else:
         foot = "n  next      b  back      q  quit"
@@ -275,11 +290,12 @@ def main():
             if k == "b":
                 i, state = max(i - 1, 0), "new"
             elif k == "$" and s["cmd"] and not s["type"]:
-                if not at_prompt(pane):
+                to = target(s, pane)
+                if not to:
                     state = "busy"
                 else:
-                    clear_line(pane)
-                    tmux("send-keys", "-t", pane, s["cmd"], "C-j")
+                    clear_line(to)
+                    tmux("send-keys", "-t", to, s["cmd"], "C-j")
                     state = "ran"
             elif k in "n\r\n" and i + 1 < len(slides):   # Return also goes on
                 i, state = i + 1, "new"
