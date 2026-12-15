@@ -77,6 +77,11 @@ def command(line, width, mark="$"):
         words += [(RESET + DIM, "#")] + [(RESET + DIM, w) for w in comment.split()]
     lines, cur, n = [], (PROMPT if mark == "$" else TYPED) + mark + RESET, 1
     for c, w in words:
+        # A word longer than a line, such as a long path, fills the line and goes on below.
+        while len(w) > width - 4:
+            cut = width - n - 1
+            lines.append(cur + " " + c + paint(w[:cut], c) + RESET)
+            cur, n, w = "  ", 2, w[cut:]
         if n + 1 + len(w) > width:
             lines.append(cur)
             cur, n = "   ", 3
