@@ -24,7 +24,7 @@ def rgb(h):
 TITLE = "\033[1m" + rgb("#80b1d3")
 CODE, ATTR, DESC, NOTE = rgb("#fdb462"), rgb("#bebada"), rgb("#fccde5"), rgb("#b3de69")
 KINDS = {"machine": rgb("#8dd3c7"), "program": rgb("#fb8072"), "port": rgb("#ffffb3"),
-         "file": rgb("#bebada"), "format": rgb("#d9d9d9"),
+         "file": rgb("#bebada"), "format": rgb("#fccde5"),
          "section": TITLE}   # a section takes the title's colour
 NAMES = {}   # name -> kind, from the deck's '@ ' lines
 TAB = rgb("#bc80bd")   # a key name, such as [Tab] or [Return]: purple
