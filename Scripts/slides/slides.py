@@ -8,7 +8,7 @@ and the one you press is the shell.
 
 Keys: $ runs the slide's command (again if pressed again), n or Return goes
 to the next slide, b goes back, and q quits. A command that starts with a machine,
-written `$@AlfMAC3 lpstat -v`, runs in the window's pane whose prompt is on AlfMAC3.
+written `$@server lpstat -v`, runs in the window's pane whose prompt is on `server`.
 
 After an edit, pkill -USR1 -f '/slides(\.py)? ' reloads the deck, or this script if it changed, on the same
 slide. The deck format is in README.md, next to this file.
