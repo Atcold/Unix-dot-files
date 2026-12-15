@@ -27,6 +27,7 @@ KINDS = {"machine": rgb("#8dd3c7"), "program": rgb("#fb8072"), "port": rgb("#fff
          "file": rgb("#bebada"), "format": rgb("#fccde5"),
          "section": TITLE}   # a section takes the title's colour
 NAMES = {}   # name -> kind, from the deck's '@ ' lines
+LABEL = "\033[1m" + rgb("#b3de69")   # the left column of a two-column table: bold green
 TAB = rgb("#bc80bd")   # a key name, such as [Tab] or [Return]: purple
 TEXT, DIM, RESET = "\033[0m", "\033[2m", "\033[0m"
 PROMPT = "\033[1;32m"   # the $ of my bash prompt: bold green
@@ -126,6 +127,14 @@ def is_code(line):
     return line.startswith("| ") or bool(re.fullmatch(r"`[^`]+`", line))
 
 
+def table_row(line):
+    """A diagram line; in a two-column row, the label before the gap is bold lavender."""
+    m = re.match(r"(\s*)(\S(?:.*?\S)?)(\s{2,}\S.*)$", line)
+    if not m:
+        return paint(line, TEXT)
+    return m[1] + LABEL + paint(m[2], LABEL) + TEXT + paint(m[3], TEXT)
+
+
 def layout(s, width, note):
     """The slide's lines, with a blank line only between text and code."""
     text = []
@@ -137,7 +146,7 @@ def layout(s, width, note):
             text.append(TITLE + line[2:] + RESET)   # a title slide: its letters take the title's colour
         elif diagram:
             link = line[2:].lstrip().startswith("│")
-            text.append(DIM + line[2:] if link else TEXT + paint(line[2:], TEXT))
+            text.append(DIM + line[2:] if link else TEXT + table_row(line[2:]))
         elif not s["title"] and line == next(l for l in s["text"] if l.strip() and not l.startswith("| ")):
             text += [TITLE + w + RESET for w in textwrap.wrap(line, width)] + [""]   # the subtitle, under the letters
         else:
