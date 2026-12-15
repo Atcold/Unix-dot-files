@@ -6,7 +6,7 @@
 slides lesson.slides 3
 ```
 
-The panes then show their numbers, as after the tmux prefix and `q`, and the one you press is the shell. The number after the deck is the first slide to show. A pane id such as `%7` skips the choice.
+The panes then show their numbers, as after the tmux prefix and `q`, and the one you press is the shell. The number after the deck is the first slide to show. A pane id such as `%7` skips the choice. When the deck's commands name machines with `$@`, the player skips the choice: the first slide lists each machine and the pane its commands will run in, or asks you to open a shell there, and it updates as you open panes. Commands without a machine then run in the pane on the Mac you are on.
 
 ## Keys
 

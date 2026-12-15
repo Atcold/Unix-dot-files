@@ -4,7 +4,8 @@ r"""slides: a deck of slides in this tmux pane, its commands run in a shell pane
 Usage: slides deck.slides [first-slide] [%shell-pane]
 
 Without a pane, the panes show their numbers, as after the tmux prefix and q,
-and the one you press is the shell.
+and the one you press is the shell. A deck whose commands name machines skips this:
+its first slide lists them, with the pane each will run in, and updates as you open panes.
 
 Keys: $ runs the slide's command (again if pressed again), n or Return goes
 to the next slide, b goes back, and q quits. A command that starts with a machine,
@@ -16,7 +17,10 @@ slide. The deck format is in README.md, next to this file.
 import os, re, select, shutil, signal, socket, subprocess, sys, tempfile, termios, textwrap, tty
 
 
-SCRIPT = os.path.realpath(__file__)   # this script, followed through the link in ~/.local/bin
+SCRIPT = os.path.realpath(__file__)
+HOSTS, PANE = [], None   # the machines the deck's $@ commands name, and the shell pane
+HERE = subprocess.run(["scutil", "--get", "LocalHostName"], capture_output=True, text=True).stdout.strip() \
+    if sys.platform == "darwin" else socket.gethostname().split(".")[0]   # this script, followed through the link in ~/.local/bin
 
 
 def rgb(h):
@@ -133,8 +137,10 @@ def prompt_host(pane):
 def target(s, pane):
     """The pane for the slide's command: the shell pane, or the pane at a prompt on its machine."""
     if not s["host"]:
-        return pane if prompt_host(pane) else None
-    panes = [pane] + tmux("list-panes", "-F", "#{pane_id}").split()
+        if pane:
+            return pane if prompt_host(pane) else None
+        s = {"host": HERE}   # no shell pane chosen: the pane on this machine
+    panes = ([pane] if pane else []) + tmux("list-panes", "-F", "#{pane_id}").split()
     return next((p for p in panes if (prompt_host(p) or "").lower() == s["host"].lower()), None)
 
 
@@ -201,6 +207,13 @@ def draw(s, i, n, state):
     cols, rows = shutil.get_terminal_size()
     width = min(cols - 8, 100)
     lines = layout(s, width, state == "ran")
+    if i == 0 and HOSTS:   # the first slide says where the deck's commands will run
+        lines += [(TEXT, "")]
+        for h in HOSTS:
+            p = target({"host": h}, PANE)
+            num = p and tmux("display", "-p", "-t", p, "#{pane_index}")   # the number prefix q shows
+            say = f"Commands for {h} run in pane {num}." if p else f"Commands for {h}: open a shell on {h}."
+            lines += [(NOTE, l) for l in textwrap.wrap(say, width)]
     if state == "busy":
         where = f"No pane is at a prompt on {s['host']}" if s["host"] else "The shell pane is not at a prompt"
         lines += [(TEXT, ""), (NOTE, where + ". Finish what runs there, or open one, then press $.")]
@@ -259,8 +272,13 @@ def main():
         sys.exit(f"slides: no deck at {sys.argv[1]}")
     rest = sys.argv[2:]
     first = next((int(a) for a in rest if a.isdigit()), 1)
-    pane = next((a for a in rest if a.startswith("%")), None) or pick_pane()
+    pane = next((a for a in rest if a.startswith("%")), None)
     slides = parse(sys.argv[1])
+    if not pane and not any(s["host"] for s in slides):
+        pane = pick_pane()   # a deck that names no machine: press the shell's number
+    global PANE
+    PANE = pane
+    HOSTS[:] = sorted({s["host"] for s in slides if s["host"]})
     code_time = os.path.getmtime(SCRIPT)
     i, state = min(first, len(slides)) - 1, "new"
     fd = sys.stdin.fileno()
@@ -276,13 +294,19 @@ def main():
         for sig in (signal.SIGWINCH, signal.SIGUSR1):
             signal.signal(sig, lambda *_: None)
         while True:
-            if wake in select.select([fd, wake], [], [])[0]:
+            waiting = i == 0 and HOSTS   # the first slide follows the panes as they open
+            ready = select.select([fd, wake], [], [], 1 if waiting else None)[0]
+            if not ready:
+                draw(slides[i], i, len(slides), state)
+                continue
+            if wake in ready:
                 if signal.SIGUSR1 in os.read(wake, 64):   # the deck was edited: read it again
                     if os.path.getmtime(SCRIPT) != code_time:   # this script was edited: start it again, on this slide
                         termios.tcsetattr(fd, termios.TCSADRAIN, old)
-                        os.execv(sys.executable, [sys.executable, SCRIPT, sys.argv[1], str(i + 1), pane])
+                        os.execv(sys.executable, [sys.executable, SCRIPT, sys.argv[1], str(i + 1)] + ([pane] if pane else []))
                     NAMES.clear()
                     slides = parse(sys.argv[1])
+                    HOSTS[:] = sorted({s["host"] for s in slides if s["host"]})
                     i = min(i, len(slides) - 1)
                 draw(slides[i], i, len(slides), state)
                 continue
