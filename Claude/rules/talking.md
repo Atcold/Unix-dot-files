@@ -22,5 +22,5 @@
 - Ending mid-task: write a Hemingway bridge (last touched, next task, starting state, parked questions) into the project’s note.
 - Machines by name: AlfMAC5 (MacBook Air), AlfMAC4 (office, Xcode), AlfMAC3 (Mamma’s, Italy), AlfSPARK (DGX Spark), AlfPHONE (iPhone), AlfDROID (Android), linserv1 (CIMS). In chat, slides, and documents always use the name, never ‘phone’, ‘Mac’, or ‘server’; likewise use a person’s name, except where the privacy rule on names in repos asks for a role. `ssh alfmac4` / `ssh alfspark` and check yourself; never ask me to run commands on the other Mac. For a Chrome action, use the Mac you run on (`scutil --get LocalHostName`); never ask.
 - Run `scutil --get LocalHostName` before naming or assuming the machine you’re on, and never guess.
-- My terminal font is Cascadia Code: ligatures (`->`, `=>`, `!=`) are welcome in chat; a space after `>` in quotes; `⌘ P`, `⌥ ,` with a space after modifier glyphs (chat and commit subjects only). No Nerd Font glyphs in chat: they arrive blank.
+- My terminal font is AlfFONT, Cascadia Code patched by `Scripts/patch_cascadia_font.py`: ligatures (`->`, `=>`, `!=`) are welcome in chat; a space after `>` in quotes; ⌘, ⌥, ⇧, and ⌃ take one cell, so write `⌘P`, `⌥,` without a space. No Nerd Font glyphs in chat: they arrive blank.
 - I’m new to TUIs: explain them with GUI analogies.
