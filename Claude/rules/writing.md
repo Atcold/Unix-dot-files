@@ -25,4 +25,4 @@
 - Anything committed to a repo uses repo-relative paths, never `~/Work/GitHub/…` or `/Users/…`.
 - My public email is `canziani@nyu.edu`; `ac7181` is only a login.
 - Real people’s names (students, TAs, correspondents) never go into code, docs, commits or public repos: use a role or a placeholder.
-- Categorical colours: ColorBrewer Set3, in order, hex values verbatim: #8dd3c7 #ffffb3 #bebada #fb8072 #80b1d3 #fdb462 #b3de69 #fccde5 #d9d9d9 #bc80bd #ccebc5 #ffed6f. On light backgrounds use #ffed6f for the yellow.
+- Categorical colours: the first ten of ColorBrewer Set3, in order, hex values verbatim: #8dd3c7 #ffffb3 #bebada #fb8072 #80b1d3 #fdb462 #b3de69 #fccde5 #d9d9d9 #bc80bd. On light backgrounds use #ffed6f for the yellow.

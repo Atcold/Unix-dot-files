@@ -19,18 +19,18 @@ def rgb(h):
     return "\033[38;2;%d;%d;%dm" % tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
 
 
-# Roles, ColorBrewer Set3: title blue, code orange, attribute purple, description pink,
-# note and the Tab key green.
+# Roles, from the first ten colours of ColorBrewer Set3: title blue, code orange, attribute
+# lavender, description pink, note green, a key such as [Tab] purple.
 TITLE = "\033[1m" + rgb("#80b1d3")
 CODE, ATTR, DESC, NOTE = rgb("#fdb462"), rgb("#bebada"), rgb("#fccde5"), rgb("#b3de69")
-KINDS = {"machine": rgb("#8dd3c7"), "program": rgb("#fb8072"), "port": rgb("#ffed6f"),
-         "file": rgb("#bebada"), "format": rgb("#ccebc5"),
+KINDS = {"machine": rgb("#8dd3c7"), "program": rgb("#fb8072"), "port": rgb("#ffffb3"),
+         "file": rgb("#bebada"), "format": rgb("#d9d9d9"),
          "section": TITLE}   # a section takes the title's colour
 NAMES = {}   # name -> kind, from the deck's '@ ' lines
 TAB = rgb("#bc80bd")   # a key name, such as [Tab] or [Return]: purple
 TEXT, DIM, RESET = "\033[0m", "\033[2m", "\033[0m"
 PROMPT = "\033[1;32m"   # the $ of my bash prompt: bold green
-TYPED = "\033[1m" + rgb("#ffed6f")   # the % of a line you type yourself: bold yellow
+TYPED = "\033[1m" + rgb("#ffffb3")   # the % of a line you type yourself: bold yellow
 
 
 def paint(text, base):
