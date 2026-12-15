@@ -18,7 +18,7 @@ Slides are separated by `---`. In a slide, `# ` starts the title, `$ ` a command
 
 Lines such as `@ machine: linserv1, AlfDROID` at the top list names by kind (machine, program, port, file, format, section), and every slide shows them in the colour of their kind. A section is the name of a part of the deck, shown in the title's colour, so a list of the parts matches the title slides that open them.
 
-After the deck's file changes, `pkill -USR1 -f '/slides(\.py)? '` makes the player read it again, on the same slide. The pattern matches only the player: any other program that gets this signal stops.
+After the deck's file changes, `pkill -USR1 -f '/slides(\.py)? '` makes the player read it again, on the same slide. If `slides.py` itself changed, the same signal starts the new version in its place, on the same slide. The pattern matches only the player: any other program that gets this signal stops.
 
 ## Install
 
