@@ -27,7 +27,7 @@ Keep keyboard focus where I left it. Use background app and pane operations that
 
 ## Shared tmux panes
 
-- Every key into the side pane goes through `pane-send` (`Scripts/pane-send/` in settings): `pane-send -- 'command'` for a shell command, `pane-send PROGRAM KEY…` for keys to a program. It finds or opens the side pane, checks what is in front at the moment of typing, and types nothing when that is wrong. A refusal means look at the pane and rethink; the next step waits until the pane is what you expected.
+- Every key into the side pane goes through `pane-send` (`Scripts/pane-send/` in settings): `pane-send run 'command'` for a shell command, `pane-send keys PROGRAM KEY…` for keys to a program, and `pane-send show PROGRAM` to bring a suspended program to the front. It finds or opens the side pane, checks what is in front at the moment of typing, and types nothing when that is wrong. A refusal means look at the pane and rethink; the next step waits until the pane is what you expected.
 - Confirm the host from the prompt first. When you aren’t showing me something, check a remote machine with `ssh host '…'`.
 - `clear` is its own step, followed by the command, so I can see what you type.
 
