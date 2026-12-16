@@ -20,6 +20,7 @@ SERVICES = [
     ("cucina", "cucina serve", 8082, "recipes"),
     ("droid-serve", "bin/tailscaled ", None, "Funnel"),
     ("alfbot", "127.0.0.1:8765:127.0.0.1:8765", 8765, "to linserv1"),
+    ("gchat", "gchat/gchat-server.py", 8090, "Chat for Muse"),
 ]
 
 
