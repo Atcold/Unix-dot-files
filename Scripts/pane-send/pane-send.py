@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 r"""pane-send: type into the side pane of the caller's tmux window, only after checking what runs there.
 
-Usage: pane-send -- 'command'        run a shell command at the pane's prompt
-       pane-send PROGRAM KEY...      send keys, only while PROGRAM is in front
-       pane-send --pane              print the side pane's id
+Usage: pane-send run 'command'          run a shell command at the pane's prompt
+       pane-send keys PROGRAM KEY...   send keys, only while PROGRAM is in front
+       pane-send show PROGRAM [cmd]    bring PROGRAM to the front, starting it with cmd if needed
+       pane-send pane                  print the side pane's id
 
 The side pane is the one tagged @claude-side in the caller's window. Without a tag:
 no other pane opens one (side by side on a wide window, stacked on a tall one), one
@@ -52,16 +53,50 @@ def side_pane():
     return pane
 
 
-def front(pane):
-    """The programs in front in the pane, by name, from ps."""
+def procs(pane, flag):
+    """The words of the pane's commands whose ps state holds flag: '+' in front, 'T' stopped."""
     tty = tmux("display", "-p", "-t", pane, "#{pane_tty}").removeprefix("/dev/")
     out = subprocess.run(["ps", "-o", "stat=,command=", "-t", tty], capture_output=True, text=True).stdout
     names = []
     for line in out.splitlines():
         stat, _, cmd = line.strip().partition(" ")
-        if "+" in stat:
-            names += [os.path.basename(w) for w in cmd.split()[:2]]
+        if flag in stat:
+            names += [os.path.basename(w) for w in cmd.split()]
     return names
+
+
+def front(pane):
+    return procs(pane, "+")
+
+
+def wait(test, seconds=5):
+    for _ in range(seconds * 10):
+        if test():
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def shell_ready(pane):
+    return any(n in ("bash", "-bash") for n in front(pane)) and at_prompt(pane)
+
+
+def show(pane, program, launch):
+    """Bring program to the front: suspend what is there, then fg its job, or start it."""
+    if program in front(pane):
+        return
+    if not shell_ready(pane):
+        tmux("send-keys", "-t", pane, "C-z")
+        if not wait(lambda: shell_ready(pane)):
+            die(f"{pane} did not return to the prompt; in front: {' '.join(front(pane))}")
+    if program in procs(pane, "T"):
+        run(pane, f"fg %?{program}")
+    elif launch:
+        run(pane, launch)
+    else:
+        die(f"{program} is not running in {pane}; add the command that starts it")
+    if not wait(lambda: program in front(pane)):
+        die(f"{program} did not come to the front; in front: {' '.join(front(pane))}")
 
 
 def at_prompt(pane):
@@ -94,12 +129,16 @@ def main():
     if not a or a[0] in ("-h", "--help"):
         sys.exit(__doc__)
     pane = side_pane()
-    if a[0] == "--pane":
+    if a[0] == "pane":
         print(pane)
-    elif a[0] == "--":
+    elif a[0] == "show":
+        show(pane, a[1] if len(a) > 1 else die("show what?"), " ".join(a[2:]))
+    elif a[0] == "run":
         run(pane, " ".join(a[1:]) or die("no command"))
+    elif a[0] == "keys":
+        keys(pane, a[1] if len(a) > 1 else die("keys for which program?"), a[2:] or die("no keys"))
     else:
-        keys(pane, a[0], a[1:] or die("no keys"))
+        die(f"unknown command {a[0]}; see pane-send --help")
 
 
 main()
