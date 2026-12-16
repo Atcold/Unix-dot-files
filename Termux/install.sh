@@ -32,6 +32,27 @@ termux-reload-settings
 echo 'Done.'
 
 
+echo 'Setting Android up to keep the phone reachable'
+
+# Tailscale is the always-on VPN, which Android starts at every boot; Tailscale and Termux
+# are exempt from battery optimisation, so Android lets them run while the phone sits idle;
+# and the clock follows the network. Magisk gives Termux root, which these settings need.
+# `settings` hands its input and output to Android's system server, which refuses Termux's
+# terminal with "Failed transaction", so each command reads and writes files instead.
+as_root() {
+    su -c "$* < /dev/null > /data/local/tmp/install.out 2>&1; cat /data/local/tmp/install.out; rm -f /data/local/tmp/install.out"
+}
+if su -c true > /dev/null 2>&1; then
+    as_root settings put secure always_on_vpn_app com.tailscale.ipn
+    as_root dumpsys deviceidle whitelist +com.tailscale.ipn
+    as_root dumpsys deviceidle whitelist +com.termux
+    as_root settings put global auto_time 1
+    echo 'Done.'
+else
+    echo 'No root: run the four adb commands in README.md from a computer with USB debugging.'
+fi
+
+
 echo 'Installing Bash configurations'
 
 rm -rf $HOME/.bashrc
