@@ -39,6 +39,10 @@ The terminal radio player and the always-on streaming service share this folder.
 
 `slides` shows a deck of slides in one tmux pane and runs its commands in a shell in another. See [slides/README.md](slides/README.md).
 
+## `pane-send/`
+
+`pane-send` types into the side pane of the caller's tmux window, and only after checking that the shell prompt or the expected program is in front. See [pane-send/README.md](pane-send/README.md).
+
 ## `cucina/`
 
 `cucina` searches recipe titles and previews ingredients and preparation details. ‘Mostra qui’ opens cooking cards on this device; ‘Invia al tablet’ selects them on the listening tablet. The browser interface and terminal picker use the same service. See [cucina/README.md](cucina/README.md).
