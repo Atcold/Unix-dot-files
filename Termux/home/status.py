@@ -10,18 +10,26 @@ import socket
 import subprocess
 import time
 import urllib.request
+from pathlib import Path
 
-# name, what pgrep -f looks for, port it answers on (or None), and what it is
-SERVICES = [
-    ("sshd", "^sshd", 8022, "SSH"),
-    ("home", "home/home-server.py", 8000, "this page"),
-    ("radio", "radio/radio-server.py", 8080, "player"),
-    ("icecast", "icecast", 8001, "streams"),
-    ("cucina", "cucina serve", 8082, "recipes"),
-    ("droid-serve", "bin/tailscaled ", None, "Funnel"),
-    ("alfbot", "127.0.0.1:8765:127.0.0.1:8765", 8765, "to linserv1"),
-    ("gchat", "gchat/gchat-server.py", 8090, "Chat for Muse"),
-]
+BOOT = Path("~/.termux/boot").expanduser()
+
+
+def services():
+    """Each service as (name, what pgrep -f looks for, port it answers on or None, what it is),
+    from the lines `# status: name | pattern | port or - | what` in the boot scripts, so a
+    service shows here as soon as the script that starts it is in the boot folder."""
+    found = []
+    for script in sorted(BOOT.iterdir()):
+        try:
+            lines = script.read_text().splitlines()
+        except (OSError, UnicodeDecodeError):
+            continue
+        for line in lines:
+            if line.startswith("# status:"):
+                name, pattern, port, what = (f.strip() for f in line[9:].split("|"))
+                found.append((name, pattern, None if port == "-" else int(port), what))
+    return found
 
 
 def run(cmd, timeout=5):
@@ -51,7 +59,7 @@ def gb(n):
 
 def services(public_name):
     rows = []
-    for name, pattern, port, what in SERVICES:
+    for name, pattern, port, what in services():
         running = bool(run(["pgrep", "-f", pattern]).strip())
         up = running and (port is None or answers(port))
         note = what

@@ -1,3 +1,4 @@
 #!/data/data/com.termux/files/usr/bin/sh
+# status: cucina | cucina serve | 8082 | recipes
 termux-wake-lock
 python3 "$HOME/.settings/Scripts/cucina/cucina" up

@@ -1,4 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/sh
+# status: sshd | ^sshd | 8022 | SSH
 # Run by Termux:Boot when the phone starts: keep the processor awake, start the SSH server
 termux-wake-lock
 sshd

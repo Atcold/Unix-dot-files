@@ -1,4 +1,7 @@
 #!/data/data/com.termux/files/usr/bin/sh
+# status: radio | radio/radio-server.py | 8080 | player
+# status: icecast | icecast | 8001 | streams
+# status: droid-serve | bin/tailscaled --tun | - | Funnel
 # Run by Termux:Boot when the droid starts: bring the radio service up, so the page and
 # whatever was switched on last time are there without anyone touching the droid.
 # Termux:Boot has to be installed, and the screen lock set to None, or Android keeps the
