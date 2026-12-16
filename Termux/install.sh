@@ -12,12 +12,13 @@ rm -rf $HOME/.termux/termux.properties $HOME/.termux/colors.properties
 ln -s $(pwd)/termux.properties $HOME/.termux/termux.properties
 ln -s $(pwd)/colors.properties $HOME/.termux/colors.properties
 
-# Termux:Boot runs the scripts in ~/.termux/boot when the phone starts. Each script is
-# linked from the folder that owns it, so any part of the settings can add a service.
-if [ -L $HOME/.termux/boot ]; then rm -f $HOME/.termux/boot; fi
-mkdir -p $HOME/.termux/boot
-rm -f $HOME/.termux/boot/start-sshd
-ln -s $(pwd)/boot/start-sshd $HOME/.termux/boot/start-sshd
+# Termux:Boot runs the scripts in ~/.termux/boot when the phone starts. That folder is a
+# link to boot/ here, so every service with a script in boot/ starts with the phone. A
+# real folder left from an older install is kept aside as boot.old.
+if [ -d $HOME/.termux/boot ] && [ ! -L $HOME/.termux/boot ]; then
+    mv $HOME/.termux/boot $HOME/.termux/boot.old
+fi
+ln -sfn $(pwd)/boot $HOME/.termux/boot
 
 # The terminal font: AlfFONT, Cascadia's ExtraLight Nerd Font face patched by Scripts/,
 # as on the Mac, without the Mac key symbols, which come from Menlo. Termux takes one
