@@ -1,11 +1,30 @@
 # Termux settings
 
-Settings for Termux, the Linux terminal app on Android. Clone this repository into `~/.settings` on the phone with `pkg install git`, then run `./install.sh` from this folder.
+Settings for Termux, the Linux terminal app on Android, as used on `AlfDROID`.
 
-The installer adds the command line tools with `pkg`, Termux's package manager, and links `termux.properties`, the `boot` folder (run at startup by the Termux:Boot add-on, which keeps the processor awake and starts the SSH server, the radio, cucina, and the homepage), `colors.properties` (the palette of `Mac/Monokai.terminal`), `bashrc`, the Git configuration, and the Neovim configuration. It builds the terminal font, AlfFONT, from Cascadia's ExtraLight Nerd Font face with `Scripts/patch_cascadia_font.py`, as on the Mac.
+## Install
 
-`bashrc` holds what applies only to Termux and loads the shared `Bash/bashrc` at the end. The prompt shows the phone's name and a user name when `$PREFIX/etc/machine-info` sets them, as `PRETTY_HOSTNAME=` and `PRETTY_USERNAME=` lines; otherwise it shows Termux's own account, such as `u0_a1`. On a rooted phone `htop` runs as root through `htop-root`, because Android hides the CPU counters from apps; the script also passes on terminal resizes, which root's `htop` does not receive.
+```
+pkg install git
+git clone git@github.com:Atcold/Unix-dot-files.git ~/.settings
+cd ~/.settings/Termux && ./install.sh
+```
 
-Four Android settings keep the phone reachable after a reboot, and `install.sh` sets them through `su`, because Magisk gives Termux root. `settings put secure always_on_vpn_app com.tailscale.ipn` makes Tailscale the always-on VPN, which Android starts at every boot. `dumpsys deviceidle whitelist +com.tailscale.ipn`, and the same for `com.termux`, exempts both apps from battery optimisation, because Android otherwise holds Tailscale back after a boot until something wakes the phone. `settings put global auto_time 1` sets the clock from the network. On a phone without root, a computer with USB debugging runs the same four commands, each after `adb shell`.
+The installer sets up:
 
-`home/` holds the droid's homepage, served by `home/home-server.py` on port 8000: a card for each service, with its tailnet link and, for the radio, its public link. droid-serve, the second Tailscale that `boot/radio` starts, publishes the homepage at its plain address and the radio on port 8443, both behind the radio's key. The public links, to the radio and to Cucina, carry the key, since a home-screen shortcut keeps its own cookies. On the tailnet a System card links to `/status`, built by `home/status.py` when opened: each service with its port, the battery, load, memory, storage and uptime, and the Wi-Fi and Tailscale addresses. The tab icon is the Android robot's head, drawn in `home-server.py`; the home-screen icon is a 180 px PNG of it on a dark ground, made on the Mac with `rsvg-convert` and `magick` and copied to `~/.local/share/home/app-icon.png` on the phone.
+- **tools**: `git`, `tmux`, `neovim`, `python`, and the rest, with `pkg`.
+- **Termux**: `termux.properties`, the Monokai colours, and the `AlfFONT` terminal font.
+- **shell**: `bashrc`, which loads the shared `Bash/bashrc`, plus the Git and Neovim settings. The prompt takes the phone's name from `$PREFIX/etc/machine-info`, and `htop` runs as root through `htop-root`. On a phone without root, `./adb-htop` shows every core and process from a computer with USB debugging, by running Termux's `htop` through `adb`.
+- **Android**: on a rooted phone, through `su`, Tailscale as the always-on VPN, no battery optimisation for Tailscale and Termux, and the clock from the network. Without root, run the same four commands from a computer with `adb shell`; they are in `install.sh`.
+
+## Services
+
+`Termux:Boot` runs each script in `boot/` when the phone starts. A `# status:` line in each script names its services for the status page.
+
+- **sshd** (`boot/start-sshd`, port 8022): SSH, the wake lock, and a nudge to Tailscale after boot.
+- **home** (`boot/home`, port 8000): the homepage and its status page, in `home/`.
+- **radio** and **icecast** (`boot/radio`, ports 8080 and 8001): the radio, in `Scripts/radio/`.
+- **droid-serve** (`boot/radio`): a second Tailscale that publishes the pages through Funnel.
+- **cucina** (`boot/cucina`, port 8082): the recipes, in `Scripts/cucina/`.
+- **gchat** (`boot/gchat`, port 8090): Google Chat for Muse, in `gchat/`.
+- **alfbot** (`boot/alfbot`, port 8765): the tunnel to `AlfBOT` on `linserv1`, copied from the `alfbot` repository.

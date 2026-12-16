@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# htop for an Android phone, run from a computer over adb.
+#
+# Inside Termux, htop sees only Termux's own processes and draws every core as offline,
+# because Android keeps other apps' processes and /proc/stat from apps. adb's shell user
+# sees both, and may run programs from /data/local/tmp. The first run copies Termux's htop
+# and the libraries it needs there; Termux must be the GitHub build, whose debug signature
+# lets `run-as` read its files, with htop installed (`pkg install htop`). htop keeps its
+# settings in that folder too, which is writable, unlike the shell user's home, /.
+set -euo pipefail
+
+DIR=/data/local/tmp/htop
+USR=files/usr  # Termux's prefix, relative to its app folder
+
+if ! adb shell "[ -x $DIR/htop ]"; then
+    echo "Copying Termux's htop to $DIR"
+    adb shell "mkdir -p $DIR/lib $DIR/terminfo/x $DIR/terminfo/t"
+    adb shell "run-as com.termux cat $USR/bin/htop > $DIR/htop"
+    for lib in libncursesw.so.6 libandroid-support.so libc++_shared.so; do
+        adb shell "run-as com.termux cat $USR/lib/$lib > $DIR/lib/$lib"
+    done
+    for term in x/xterm-256color t/tmux-256color; do
+        adb shell "run-as com.termux cat $USR/share/terminfo/$term > $DIR/terminfo/$term"
+    done
+    adb shell "chmod 755 $DIR/htop"
+fi
+
+exec adb shell -t "HOME=$DIR TERM=xterm-256color TERMINFO=$DIR/terminfo LD_LIBRARY_PATH=$DIR/lib $DIR/htop $*"
