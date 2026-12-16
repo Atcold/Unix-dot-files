@@ -15,7 +15,7 @@ from pathlib import Path
 BOOT = Path("~/.termux/boot").expanduser()
 
 
-def services():
+def boot_services():
     """Each service as (name, what pgrep -f looks for, port it answers on or None, what it is),
     from the lines `# status: name | pattern | port or - | what` in the boot scripts, so a
     service shows here as soon as the script that starts it is in the boot folder."""
@@ -59,7 +59,7 @@ def gb(n):
 
 def services(public_name):
     rows = []
-    for name, pattern, port, what in services():
+    for name, pattern, port, what in boot_services():
         running = bool(run(["pgrep", "-f", pattern]).strip())
         up = running and (port is None or answers(port))
         note = what
