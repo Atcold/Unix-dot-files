@@ -1,0 +1,5 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# Run by Termux:Boot when the phone starts: Google Chat for Muse on :8090, through gog.
+if ! pgrep -f "gchat/gchat-server.py" > /dev/null; then
+    setsid -f python3 $HOME/.settings/Termux/gchat/gchat-server.py > /dev/null 2>&1 < /dev/null
+fi
