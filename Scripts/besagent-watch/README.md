@@ -1,6 +1,6 @@
 # besagent-watch
 
-BigFix's agent (`BESAgent`, an endpoint management agent that IT departments install) leaks memory: on one Mac it grew to 13 GB in three and a half days, about 155 MB an hour, and pushed the Mac into swap. macOS cannot cap one process's memory, so a launch daemon checks the agent every hour and restarts it with `launchctl kickstart -k system/com.bigfix.BESAgent` once its footprint passes 200 MB. A fresh agent uses about 70 MB.
+BigFix's agent (`BESAgent`, an endpoint management agent that IT departments install) leaks memory: on one Mac it grew to 13 GB in three and a half days and pushed the Mac into swap, and after a restart it grew by 400 to 600 MB an hour. macOS cannot cap one process's memory, so a launch daemon checks the agent every 20 minutes and restarts it with `launchctl kickstart -k system/com.bigfix.BESAgent` once its footprint passes 200 MB. A fresh agent uses about 70 MB.
 
 The footprint comes from `top`'s MEM column, which counts compressed memory; `ps` reports only resident memory, which showed the 13 GB agent at 119 MB.
 

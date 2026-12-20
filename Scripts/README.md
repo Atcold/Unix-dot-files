@@ -45,7 +45,7 @@ The terminal radio player and the always-on streaming service share this folder.
 
 ## `besagent-watch/`
 
-A root launch daemon that restarts BigFix's agent every hour if its memory footprint has passed 200 MB, because the agent leaks memory. See [besagent-watch/README.md](besagent-watch/README.md).
+A root launch daemon that restarts BigFix's agent every 20 minutes if its memory footprint has passed 200 MB, because the agent leaks memory. See [besagent-watch/README.md](besagent-watch/README.md).
 
 ## `cucina/`
 

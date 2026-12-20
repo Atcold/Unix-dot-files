@@ -10,7 +10,7 @@
 		<string>200</string>
 	</array>
 	<key>StartInterval</key>
-	<integer>3600</integer>
+	<integer>1200</integer>
 	<key>RunAtLoad</key>
 	<true/>
 </dict>
