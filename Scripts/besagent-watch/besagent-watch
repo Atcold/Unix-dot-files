@@ -1,0 +1,22 @@
+#!/bin/bash
+# Restarts BigFix's agent (BESAgent) when its memory footprint passes a limit in MB.
+# Run as root by the launch daemon local.besagent-watch.
+
+limit_mb=${1:-200}
+log=/var/log/besagent-watch.log
+
+pid=$(pgrep -x BESAgent | head -1)
+[ -n "$pid" ] || exit 0
+
+# top's MEM column is the footprint, compressed memory included (ps's RSS leaves that out).
+mem=$(top -l 1 -pid "$pid" -stats mem | tail -1 | tr -d ' +-')
+mb=$(echo "$mem" | awk '
+  /K$/ { printf "%d", $0 / 1024; exit }
+  /M$/ { printf "%d", $0; exit }
+  /G$/ { printf "%d", $0 * 1024; exit }
+  { printf "%d", $0 / 1048576 }')
+
+if [ "$mb" -gt "$limit_mb" ]; then
+  launchctl kickstart -k system/com.bigfix.BESAgent
+  echo "$(date '+%F %H:%M') restarted BESAgent at ${mb} MB (limit ${limit_mb} MB)" >> "$log"
+fi
