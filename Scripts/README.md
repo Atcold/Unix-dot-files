@@ -50,3 +50,7 @@ A root launch daemon that restarts BigFix's agent every 20 minutes if its memory
 ## `cucina/`
 
 `cucina` searches recipe titles and previews ingredients and preparation details. ‘Mostra qui’ opens cooking cards on this device; ‘Invia al tablet’ selects them on the listening tablet. The browser interface and terminal picker use the same service. See [cucina/README.md](cucina/README.md).
+
+## `slsk-fetch/`
+
+`slsk-fetch` queues one good copy of each song in a CSV list (columns `artist` and `title`) through slskd's API, and can write the arrived songs as an `.m3u` playlist for Navidrome. See [slsk-fetch/README.md](slsk-fetch/README.md).
