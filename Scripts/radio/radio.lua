@@ -9,8 +9,77 @@ end
 
 local function dim(text) return "\27[2m" .. text .. "\27[0m" end
 
+-- Every line is cut to the pane's width so none wraps; mpv reports the width in
+-- term-size. A character's width counts terminal cells: CJK, Hangul, full-width forms
+-- and emoji take two, everything else one.
+local function cells(cp)
+  if (cp >= 0x1100 and cp <= 0x115F) or (cp >= 0x2E80 and cp <= 0xA4CF) or (cp >= 0xAC00 and cp <= 0xD7A3)
+     or (cp >= 0xF900 and cp <= 0xFAFF) or (cp >= 0xFE30 and cp <= 0xFE4F) or (cp >= 0xFF00 and cp <= 0xFF60)
+     or (cp >= 0xFFE0 and cp <= 0xFFE6) or (cp >= 0x1F300 and cp <= 0x1FAFF) or (cp >= 0x20000 and cp <= 0x3FFFD) then
+    return 2
+  end
+  return 1
+end
+
+local function codepoint(ch)
+  local b, n = ch:byte(1), #ch
+  if n == 1 then return b end
+  local cp = b % (2 ^ (7 - n))
+  for k = 2, n do cp = cp * 64 + ch:byte(k) % 64 end
+  return cp
+end
+
+local UTF8_CHAR = "[%z\1-\127\194-\244][\128-\191]*"
+
+local function width(text)
+  local w = 0
+  for ch in text:gmatch(UTF8_CHAR) do w = w + cells(codepoint(ch)) end
+  return w
+end
+
+-- Plain text cut to at most room cells, ending in … when something was cut.
+local function fit(text, room)
+  if room <= 0 then return "" end
+  if width(text) <= room then return text end
+  local out, w = {}, 0
+  for ch in text:gmatch(UTF8_CHAR) do
+    local c = cells(codepoint(ch))
+    if w + c > room - 1 then break end
+    out[#out + 1], w = ch, w + c
+  end
+  return table.concat(out) .. "…"
+end
+
+-- The usable width: the pane's columns minus the last one, so a line of exactly the
+-- pane's width cannot wrap either.
+local function columns()
+  return (mp.get_property_number("term-size/w", 80) or 80) - 1
+end
+
+-- A line wider than the pane ends at its edge instead of wrapping onto the next row:
+-- colour codes pass through uncounted, and the line's colour is reset where it ends.
+-- The terminal's own wrapping stays on, because mpv redraws its status line by counting
+-- the rows it wrapped into.
+local function clip(line, room)
+  local plain = line:gsub("\27%[[%d;?]*%a", "")
+  if width(plain) <= room then return line end
+  local out, w, k = {}, 0, 1
+  while k <= #line do
+    local esc = line:match("^\27%[[%d;?]*%a", k)
+    if esc then
+      out[#out + 1], k = esc, k + #esc
+    else
+      local ch = line:match("^" .. UTF8_CHAR, k) or line:sub(k, k)
+      local c = cells(codepoint(ch))
+      if w + c > room then break end
+      out[#out + 1], w, k = ch, w + c, k + #ch
+    end
+  end
+  return table.concat(out) .. "\27[0m"
+end
+
 local function say(line)
-  io.write("\r\27[K" .. line .. "\n")  -- clear the status line, print, let mpv redraw it
+  io.write("\r\27[K" .. clip(line, columns()) .. "\n")  -- clear the status line, print, let mpv redraw it
   io.flush()
 end
 
@@ -65,11 +134,14 @@ local COLOURS = { "8dd3c7", "bebada", "fb8072", "80b1d3", "fdb462", "b3de69", "f
 
 local shown, colour = "", COLOURS[1]   -- the last real piece, and the current station's colour
 
+-- The status line ends its piece early so the tail mpv fills in still fits:
+-- "  paused  " plus "00:12:59  ·  vol 100%" is 31 cells at most, and "♪ " two more.
 local function status()
+  local piece = clip(shown, columns() - 33)
   local r, g, b = tonumber(colour:sub(1, 2), 16), tonumber(colour:sub(3, 4), 16), tonumber(colour:sub(5, 6), 16)
   mp.set_property("term-status-msg", string.format(
     "\27[38;2;%d;%d;%dm♪ %s\27[0m  ${?pause==yes:\27[38;2;253;180;98mpaused\27[0m  }\27[2m${time-pos}  ·  vol ${volume}%%\27[0m",
-    r, g, b, shown))   -- a paused station says so; otherwise it looks like a dead one at 00:00:00
+    r, g, b, piece))   -- a paused station says so; otherwise it looks like a dead one at 00:00:00
 end
 
 local pending = nil
@@ -105,7 +177,16 @@ mp.observe_property("audio-bitrate", "number", function(_, bps)
   if started then
     io.write("\27[1A\r\27[K")  -- remove the status line mpv leaves behind at a switch
   else
-    say("<  >" .. dim("  station   ·   ") .. "1-8 a-z" .. dim("  jump   ·   ") .. "9  0" .. dim("  volume   ·   ") .. "c" .. dim("  channels   ·   ") .. "space" .. dim("  pause   ·   ") .. "l" .. dim("  like   ·   ") .. "q" .. dim("  quit"))
+    local keys = { { "<  >", "station" }, { "1-8 a-z", "jump" }, { "9  0", "volume" }, { "c", "channels" },
+                   { "space", "pause" }, { "l", "like" }, { "q", "quit" } }
+    local row, used = "", 0
+    for _, k in ipairs(keys) do   -- as many keys per row as fit, then a new row
+      local w = width(k[1]) + 2 + width(k[2])
+      if used > 0 and used + 7 + w > columns() then say(row); row, used = "", 0 end
+      if used > 0 then row, used = row .. dim("   ·   "), used + 7 end
+      row, used = row .. k[1] .. dim("  " .. k[2]), used + w
+    end
+    say(row)
     started = true
   end
   for _, line in ipairs(blocky(pending.name)) do say(rgb(pending.colour, line)) end
@@ -185,16 +266,17 @@ local function is_rai(name)
   return (name or ""):lower():find("rai") ~= nil
 end
 
+local function droid_args(station)
+  return { "python3", "-c",
+    "import json,sys,urllib.request;" ..
+    "d=json.load(urllib.request.urlopen(sys.argv[1],timeout=4));" ..
+    "s=next((s for s in d['stations'] if s['name']==sys.argv[2]),None);" ..
+    "print(json.dumps({'title':(s or {}).get('title','')}))",
+    "http://" .. HOST .. ":8080/api/status", station }
+end
+
 local function ask_droid(station)
-  local r = utils.subprocess({
-    args = { "python3", "-c",
-      "import json,sys,urllib.request;" ..
-      "d=json.load(urllib.request.urlopen(sys.argv[1],timeout=4));" ..
-      "s=next((s for s in d['stations'] if s['name']==sys.argv[2]),None);" ..
-      "print(json.dumps({'title':(s or {}).get('title','')}))",
-      "http://" .. HOST .. ":8080/api/status", station },
-    capture_stdout = true, playback_only = false,
-  })
+  local r = utils.subprocess({ args = droid_args(station), capture_stdout = true, playback_only = false })
   local answer = r and r.status == 0 and utils.parse_json(r.stdout or "")
   return answer and answer.title
 end
@@ -241,9 +323,13 @@ local function new_title(raw)
   if pending then table.insert(titles, title) else piece(title) end
 end
 
--- c: channels menu. The core reads each stream's icy StreamTitle chunk, all stations at
--- once (~1 s for eight). It previews without switching; <  > then moves to the station
--- you picked.
+-- c: channels menu. It draws every station's code and name at once, then asks each
+-- stream for its piece in its own background process: the core reads the stream's icy
+-- StreamTitle, and Rai's piece comes from the droid. Each title fills its row as it
+-- lands, and after DEADLINE seconds the rows still waiting show — and their processes
+-- stop, so a dead or slow server never holds the menu. It previews without switching;
+-- a code or <  > then moves to the station you picked.
+local DEADLINE = 2
 
 -- Stations are picked by code: 1-8 for the first eight, then letters (skipping
 -- keys this script or mpv needs). Beyond that stations are <  > only. The menu
@@ -258,12 +344,21 @@ end
 -- The channels menu is a modal: it opens on the terminal's alternate screen, the
 -- same mechanism vim uses, so the log stays untouched behind it and comes back
 -- unchanged when a key closes the menu. Keys act through mpv's bindings: a code
--- jumps, c or Esc just leaves.
-local modal = false
+-- jumps, c or Esc just leaves. menu holds the open menu's rows, its background
+-- processes and its deadline timer.
+local modal, menu = false, nil
+
+local function close_menu()
+  if not menu then return end
+  for _, call in pairs(menu.calls) do mp.abort_async_command(call) end
+  if menu.timer then menu.timer:kill() end
+  menu = nil
+end
 
 local function modal_off()
   if not modal then return end
   modal = false
+  close_menu()
   io.write("\27[?1049l")
   io.flush()
 end
@@ -275,32 +370,70 @@ local function jump(i)
   end
 end
 
+-- Redraws the whole menu from the top of the alternate screen.
+local function draw()
+  if not modal or not menu then return end
+  local cols = columns()
+  local out = { "\27[H" }
+  for i, name in ipairs(menu.names) do
+    local code = string.format("%3s", code_for(i) or "")
+    local head = (i == menu.pos and "►" or " ") .. " " .. code .. "  "
+    local room = cols - width(head)
+    local shown_name = fit(name, room)
+    local title, plain = menu.titles[i], ""
+    room = room - width(shown_name) - 3
+    if title == nil then plain = "…"
+    elseif title == "" then plain = "—"
+    else plain = fit(title, room) end
+    if room < width(plain) then plain = "" end
+    local line = (i == menu.pos and rgb("b3de69", "►") or " ") .. " " ..
+                 rgb(COLOURS[(i - 1) % #COLOURS + 1], code .. "  " .. shown_name)
+    if plain ~= "" then
+      line = line .. dim("   ") .. ((title == nil or title == "") and dim(plain) or plain)
+    end
+    out[#out + 1] = line .. "\27[K\n"
+  end
+  out[#out + 1] = dim(fit("press a code to jump there · c or Esc close", cols)) .. "\27[K\n\27[J"
+  io.write(table.concat(out))
+  io.flush()
+end
+
 local function channels()
   local n = mp.get_property_number("playlist-count", 0)
   if n == 0 then return end
-  local pos = mp.get_property_number("playlist-pos-1", 1)
   modal = true
-  io.write("\27[?1049h\27[2J\27[H")
-  io.flush()
-  say(dim("checking " .. n .. " channels…"))
-  local args = { "sniff" }
-  for i = 0, n - 1 do
-    local name = mp.get_property("playlist/" .. i .. "/title") or ""
-    args[#args + 1] = name
-    -- Rai gets an empty url so the batch never touches its stream; its title comes below.
-    args[#args + 1] = is_rai(name) and "" or mp.get_property("playlist/" .. i .. "/filename", "")
+  local this = { names = {}, titles = {}, calls = {}, pos = mp.get_property_number("playlist-pos-1", 1) }
+  menu = this
+  for i = 1, n do this.names[i] = mp.get_property("playlist/" .. (i - 1) .. "/title") or "?" end
+  io.write("\27[?1049h\27[2J")
+  draw()
+  for i, name in ipairs(this.names) do
+    local url = mp.get_property("playlist/" .. (i - 1) .. "/filename", "")
+    local args = is_rai(name) and droid_args(name) or { "python3", CORE, "sniff", name, url }
+    this.calls[i] = mp.command_native_async({
+      name = "subprocess", args = args, capture_stdout = true, capture_stderr = true, playback_only = false,
+    }, function(_, r)
+      this.calls[i] = nil
+      if menu ~= this or this.titles[i] ~= nil then return end
+      local answer = r and r.status == 0 and utils.parse_json(r.stdout or "")
+      local title = ""
+      if answer and answer.titles then
+        local row = answer.titles[1]
+        title = row and row.title or ""
+      elseif answer then
+        title = answer.title or ""
+      end
+      this.titles[i] = title
+      draw()
+    end)
   end
-  local answer = ask_core(args)
-  local rows = answer and answer.titles or {}
-  for i = 1, n do
-    local name = mp.get_property("playlist/" .. (i - 1) .. "/title") or "?"
-    local colour = COLOURS[(i - 1) % #COLOURS + 1]
-    local row = rows[i]
-    local title = is_rai(name) and ask_droid(name) or (row and row.title)
-    say((i == pos and rgb("b3de69", "►") or " ") .. " " .. rgb(colour, string.format("%3s", code_for(i) or "") .. "  " .. name) ..
-        dim("   ") .. (title and title ~= "" and title or dim("—")))
-  end
-  say(dim("press a code to jump there · c or Esc close"))
+  this.timer = mp.add_timeout(DEADLINE, function()
+    if menu ~= this then return end
+    for k = 1, n do if this.titles[k] == nil then this.titles[k] = "" end end
+    for _, call in pairs(this.calls) do mp.abort_async_command(call) end
+    this.calls = {}
+    draw()
+  end)
 end
 
 mp.add_key_binding("c", "channels", function()
