@@ -1,0 +1,28 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# status: net-watchdog | boot/net-watchdog | - | resets Wi-Fi when the network is gone
+# Run by Termux:Boot. The access point can drop the droid while the droid still thinks it is
+# associated (it ignores unprotected deauth frames under 802.11w), and then nothing reaches it
+# until someone reboots it. Every minute this checks that Tailscale's server answers; after
+# 3 misses in a row it turns Wi-Fi off and on, and after 20 misses it reboots, at most once
+# per boot that has run 30 min. Each event goes to ~/.local/share/net-watchdog.log.
+LOG=$HOME/.local/share/net-watchdog.log
+termux-wake-lock
+sleep 180
+miss=0
+while true; do
+  if python3 -c 'import socket; socket.create_connection(("controlplane.tailscale.com", 443), 5)' 2>/dev/null; then
+    [ $miss -gt 0 ] && echo "$(date "+%F %T") back after $miss misses" >>"$LOG"
+    miss=0
+  else
+    miss=$((miss + 1))
+    echo "$(date "+%F %T") miss $miss" >>"$LOG"
+    if [ $miss -eq 20 ] && [ "$(cut -d. -f1 /proc/uptime)" -gt 1800 ]; then
+      echo "$(date "+%F %T") rebooting" >>"$LOG"
+      su -c "svc power reboot net-watchdog" </dev/null >>"$LOG" 2>&1
+    elif [ $((miss % 3)) -eq 0 ]; then
+      echo "$(date "+%F %T") Wi-Fi off and on" >>"$LOG"
+      su -c "svc wifi disable; sleep 5; svc wifi enable" </dev/null >>"$LOG" 2>&1
+    fi
+  fi
+  sleep 60
+done
