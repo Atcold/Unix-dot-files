@@ -24,7 +24,7 @@ Then delete the three files. The first signing asks for the login password; *Alw
 
 ## Settings
 
-The config file is shell variables: `SHARER` (the Mac running Deskreen), `HOST` (its address as the viewer reaches it), `VIEWER` (the Mac showing the stream), `VIEWER_IP` (the viewer's address, used to name it in the connection prompt), and optionally `CAPTURE_SCALE` and `IDENTITY`. `CAPTURE_SCALE` is the number of pixels captured per point, 2 by default, which keeps every pixel the screen draws. A smaller value, such as the viewer's panel width divided by the screen's width in points, sends fewer pixels and halves the viewer's decoding work, but Deskreen's capture shrinks the picture with a cruder filter than Safari's, so text comes out softer. `IDENTITY` names the signing identity, `Deskreen local` by default.
+The config file is shell variables: `SHARER` (the Mac running Deskreen), `HOST` (its address as the viewer reaches it), `VIEWER` (the Mac showing the stream), `VIEWER_IP` (the viewer's address, used to name it in the connection prompt), and optionally `CAPTURE_SCALE` and `IDENTITY`. `CAPTURE_SCALE` is the number of pixels captured per point, 2 by default, which keeps every pixel the screen draws. A smaller value, such as the viewer's panel width divided by the screen's width in points, sends fewer pixels and halves the viewer's decoding work, but Deskreen's capture shrinks the picture with a cruder filter than Safari's, so text comes out softer. On a 2017 MacBook Pro showing a 3840-pixel screen, scale 2 queued frames for 1.5 s while scrolling and scale 1.5 for 0.15 s. `IDENTITY` names the signing identity, `Deskreen local` by default.
 
 ## Licence
 
