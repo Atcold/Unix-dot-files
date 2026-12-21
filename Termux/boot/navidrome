@@ -1,0 +1,4 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# status: navidrome | navidrome | 4533 | music
+termux-wake-lock
+exec navidrome --musicfolder "$HOME/music" --datafolder "$HOME/.local/share/navidrome" --address 0.0.0.0 --port 4533 >"$HOME/.local/share/navidrome/navidrome.log" 2>&1

@@ -1,0 +1,16 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# status: music-sync | boot/music-sync | - | copies AlfSPARK downloads hourly
+# Copy AlfSPARK's finished downloads into ~/music for Navidrome, once an hour.
+# At boot Tailscale is not up yet and AlfSPARK may be off, so while AlfSPARK does not
+# answer, the loop asks again every 5 min; the copy runs as soon as it does.
+termux-wake-lock
+SSH="ssh -o BatchMode=yes -o ConnectTimeout=10"
+while true; do
+  if $SSH alfspark true 2>/dev/null; then
+    rsync -a --delete --exclude="*.part" -e "$SSH" \
+      alfspark:Music/soulseek/downloads/ "$HOME/music/" >>"$HOME/.local/share/navidrome/music-sync.log" 2>&1
+    sleep 3600
+  else
+    sleep 300
+  fi
+done

@@ -28,3 +28,5 @@ The installer sets up:
 - **cucina** (`boot/cucina`, port 8082): the recipes, in `Scripts/cucina/`.
 - **gchat** (`boot/gchat`, port 8090): Google Chat for Muse, in `gchat/`.
 - **alfbot** (`boot/alfbot`, port 8765): the tunnel to `AlfBOT` on `linserv1`, copied from the `alfbot` repository.
+- **navidrome** (`boot/navidrome`, port 4533): the music server, playing `~/music`.
+- **music-sync** (`boot/music-sync`): copies AlfSPARK's finished downloads into `~/music` once an hour, and while AlfSPARK does not answer, asks again every 5 min.
