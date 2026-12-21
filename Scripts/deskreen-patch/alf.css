@@ -1,0 +1,70 @@
+/* Dark, plain look for Deskreen CE's window. */
+html, body, #root { background: #1c2127 !important; color: #d3d8de !important; }
+* { font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif !important; }
+
+/* Title */
+#logo-with-popover-visit-website h3 { color: #e5e8eb !important; font-size: 17px !important; font-weight: 600 !important; }
+
+/* Top-right buttons and QR code */
+[id^="top-panel-"], #magnify-qr-code-button { display: none !important; }
+
+/* Steps: text only, no round icons */
+.MuiStepLabel-iconContainer { display: none !important; }
+.MuiStepLabel-label, .MuiStepLabel-label div { color: #8f99a8 !important; font-size: 14px !important; }
+.MuiStepLabel-active div, .MuiStepLabel-completed div { color: #e5e8eb !important; }
+.MuiStepConnector-line { background: #404854 !important; border-color: #404854 !important; }
+.MuiStepConnector-alternativeLabel { top: 9px !important; }
+
+/* Instruction: plain grey text */
+#intermediate-step-container span { background: transparent !important; color: #abb3bf !important; font-weight: 400 !important; font-size: 14px !important; }
+#intermediate-step-container .bp6-text-muted, #intermediate-step-container .bp3-text-muted { color: #abb3bf !important; }
+
+/* Link: plain monospace text */
+#intermediate-step-container .bp6-button.bp6-intent-primary:not(#share-screen-or-app-btn-group *) { background: transparent !important; box-shadow: none !important; color: #80b1d3 !important; }
+#intermediate-step-container .bp6-button.bp6-intent-primary:not(#share-screen-or-app-btn-group *) .bp6-icon { display: none !important; }
+#intermediate-step-container .bp6-button.bp6-intent-primary:not(#share-screen-or-app-btn-group *),
+#intermediate-step-container .bp6-button.bp6-intent-primary:not(#share-screen-or-app-btn-group *) * { font-family: ui-monospace, "SF Mono", Menlo, monospace !important; font-size: 15px !important; }
+
+/* Steps without connector lines; content right below them */
+.MuiStepConnector-root { display: none !important; }
+.col-xs-12:has(> #intermediate-step-container),
+#intermediate-step-container,
+#intermediate-step-container > div { height: auto !important; min-height: 0 !important; justify-content: flex-start !important; }
+#intermediate-step-container { margin-top: 40px !important; }
+#intermediate-step-container .bp6-button.bp6-intent-primary:not(#share-screen-or-app-btn-group *) .bp6-button-text { color: #80b1d3 !important; }
+
+/* Viewer-count badge that belonged to the hidden device-list button */
+.bp6-popover-target:has(#top-panel-connected-devices-list-button) ~ span { display: none !important; }
+
+/* Screen picker: neutral Refresh button */
+.bp6-button.bp6-intent-warning { background: #383e47 !important; color: #e5e8eb !important; box-shadow: none !important; }
+.bp6-button.bp6-intent-warning .bp6-icon { color: #e5e8eb !important; }
+
+/* Connect step while the viewer is connected: no old logo, no disabled pill */
+img[alt="Deskreen logo"] { display: none !important; }
+#intermediate-step-container .bp6-button.bp6-disabled:has(.bp6-icon-duplicate) { display: none !important; }
+#intermediate-step-container div[style*="not-allowed"] { display: none !important; }
+
+/* Connect / Select / Confirm step bar */
+.MuiStepper-root { display: none !important; }
+
+/* Entire Screen / Application Window: two plain dark buttons */
+#share-screen-or-app-btn-group { width: auto !important; gap: 12px !important; justify-content: center !important; }
+#share-screen-or-app-btn-group > .bp6-button { background: #383e47 !important; box-shadow: none !important; height: 44px !important; min-height: 0 !important; width: auto !important; flex: 0 0 auto !important; padding: 0 24px !important; border-radius: 8px !important; margin: 0 !important; position: static !important; }
+#share-screen-or-app-btn-group > .bp6-button:hover { background: #404854 !important; }
+#share-screen-or-app-btn-group > .bp6-button .bp6-icon,
+#share-screen-or-app-btn-group > .bp6-button.bp6-active { display: none !important; }
+#share-screen-or-app-btn-group .bp3-running-text { color: #e5e8eb !important; font-size: 14px !important; margin: 0 !important; }
+
+/* Set3 buttons: blue #80b1d3 for the action, grey for the alternative */
+.class-allow-device-to-connect-alert { background: #1c2127 !important; border: 1px solid #383e47 !important; box-shadow: none !important; border-radius: 10px !important; width: auto !important; max-width: none !important; }
+.class-allow-device-to-connect-alert h4 { color: #e5e8eb !important; font-size: 15px !important; font-weight: 400 !important; margin: 0 !important; }
+.class-allow-device-to-connect-alert .bp6-alert-body > .bp6-icon { display: none !important; }
+#device-info-callout, h4:has(+ #device-info-callout), [class*="col-xs-"]:has(> #device-info-callout) { display: none !important; }
+.bp6-button.bp6-intent-primary:not(#intermediate-step-container *),
+#intermediate-step-container .bp6-button.bp6-intent-success { background: #80b1d3 !important; color: #1c2127 !important; box-shadow: none !important; border-radius: 6px !important; }
+.bp6-button.bp6-intent-primary:not(#intermediate-step-container *) *,
+#intermediate-step-container .bp6-button.bp6-intent-success * { color: #1c2127 !important; fill: #1c2127 !important; }
+.class-allow-device-to-connect-alert .bp6-button:not(.bp6-intent-primary),
+#intermediate-step-container .bp6-button.bp6-intent-danger { background: #383e47 !important; color: #e5e8eb !important; box-shadow: none !important; border-radius: 6px !important; }
+#intermediate-step-container .bp6-button.bp6-intent-danger * { color: #e5e8eb !important; fill: #e5e8eb !important; }

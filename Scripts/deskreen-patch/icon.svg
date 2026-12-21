@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a3038"/>
+      <stop offset="1" stop-color="#1c2127"/>
+    </linearGradient>
+  </defs>
+  <!-- macOS icon grid: 824 px rounded square centred on a 1024 px canvas -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <rect x="100.5" y="100.5" width="823" height="823" rx="184.5" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="3"/>
+
+  <!-- Left screen: the sharing Mac -->
+  <g stroke="#ffffff" stroke-width="22" fill="none" stroke-linecap="round">
+    <rect x="185" y="380" width="245" height="175" rx="18"/>
+    <path d="M307 555 V612 M252 612 H362"/>
+  </g>
+
+  <!-- Right screen: the viewing Mac -->
+  <g stroke="#8f99a8" stroke-width="22" fill="none" stroke-linecap="round">
+    <rect x="594" y="380" width="245" height="175" rx="18"/>
+    <path d="M716 555 V612 M661 612 H771"/>
+  </g>
+
+  <!-- Arrow from left to right -->
+  <g stroke="#80b1d3" stroke-width="22" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M466 467 H556 M526 437 L558 467 L526 497"/>
+  </g>
+</svg>

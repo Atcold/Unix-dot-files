@@ -1,0 +1,29 @@
+/* Deskreen viewer page (served to the viewer): dark bar, only Pause, settings, and full screen */
+html, body { background: #111418 !important; }
+* { font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif !important; }
+.bp6-card.bp6-elevation-4:has(.play-pause-button) { background: #1c2127 !important; box-shadow: none !important; border-radius: 0 !important; padding: 8px !important; }
+.bp6-card:has(.play-pause-button) .row.middle-xs.between-xs { min-height: 0 !important; justify-content: center !important; }
+.bp6-card:has(.play-pause-button) .row.middle-xs.between-xs > .col-md-3 { display: none !important; }
+.bp6-card:has(.play-pause-button) .bp6-button-group { background: #383e47 !important; box-shadow: none !important; }
+.bp6-card:has(.play-pause-button) .bp6-button-group .bp6-button,
+.bp6-card:has(.play-pause-button) .bp6-button-group .bp6-icon,
+.bp6-card:has(.play-pause-button) .bp6-button-group .play-pause-text { color: #e5e8eb !important; fill: #e5e8eb !important; }
+
+/* Waiting page (before the share is confirmed): only the status line and its icon */
+.row.center-xs:has(> img[alt="Deskreen Logo"]), .row.center-xs:has(> img[alt="Deskreen Logo"]) + .row.center-xs { display: none !important; }
+.bp6-card.bp6-elevation-3:has(h3) { display: none !important; }
+.bp6-button.bp6-intent-warning.rounded-pill, .bp6-button.bp6-intent-warning[class*="rounded"] { display: none !important; }
+
+/* Page wrapper: neutral dark instead of Deskreen's teal */
+#root .container > div { background: #111418 !important; }
+
+/* Waiting page: the big round status icon (Wi-Fi and spinner) */
+#root .container div[style*="border-radius: 100%"] { display: none !important; }
+
+/* Disconnect dialog: one plain line */
+.error-dialog { background: #1c2127 !important; box-shadow: none !important; width: auto !important; padding: 24px 32px !important; }
+.error-dialog > :not(.bp6-dialog-body), .error-dialog .bp6-divider, .error-dialog .bp6-dialog-body h2 { display: none !important; }
+.error-dialog .bp6-dialog-body { margin: 0 !important; }
+.error-dialog .bp6-dialog-body h3 { margin: 0 !important; color: #abb3bf !important; font-size: 16px !important; font-weight: 400 !important; }
+/* Waiting page: grey source icon and loading bar */
+.row.center-xs.top-xs[style*="margin-left"] { display: none !important; }

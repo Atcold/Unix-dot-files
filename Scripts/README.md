@@ -54,3 +54,7 @@ A root launch daemon that restarts BigFix's agent every 20 minutes if its memory
 ## `slsk-fetch/`
 
 `slsk-fetch` queues one good copy of each song in a CSV list (columns `artist` and `title`) through slskd's API, and can write the arrived songs as an `.m3u` playlist for Navidrome. See [slsk-fetch/README.md](slsk-fetch/README.md).
+
+## `deskreen-patch/`
+
+Rebuilds Deskreen CE as a dark, Retina second screen for one known Mac, from the installer Homebrew caches, and signs it with a local identity so its Screen Recording permission survives rebuilds. See [deskreen-patch/README.md](deskreen-patch/README.md).
