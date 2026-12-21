@@ -32,10 +32,20 @@ def parse_reset_epoch(entry: dict, now: float) -> float | None:
     return None
 
 
+def active_quota_prefix(payload: dict) -> str:
+    model = payload.get("model") or {}
+    raw = f"{model.get('id') or ''} {model.get('display_name') or ''}".lower()
+    return "gemini-" if "gemini" in raw else "3p-"
+
+
 def translate_quota(payload: dict) -> dict:
     quota = payload.get("quota")
     if not isinstance(quota, dict) or not quota:
         return payload
+    prefix = active_quota_prefix(payload)
+    scoped = {k: v for k, v in quota.items() if k.lower().startswith(prefix)}
+    if scoped:
+        quota = scoped
     now = time.time()
     rate_limits: dict[str, dict] = {}
     for name, entry in quota.items():
