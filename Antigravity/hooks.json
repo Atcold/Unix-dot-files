@@ -1,0 +1,46 @@
+{
+  "session-host": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 ~/.settings/Antigravity/hooks.py session-start",
+        "timeout": 5
+      }
+    ]
+  },
+  "check-recipients": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.settings/Antigravity/hooks.py pre-tool-use",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "writing-check": {
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.settings/Antigravity/hooks.py post-tool-use",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 ~/.settings/Antigravity/hooks.py pre-invocation",
+        "timeout": 5
+      }
+    ]
+  }
+}
