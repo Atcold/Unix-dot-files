@@ -1,6 +1,6 @@
 # deskreen-patch
 
-Rebuilds Deskreen CE as a second screen for one known Mac. It captures at Retina resolution, shows a fixed host address in place of the Wi-Fi address and QR code, names the viewing Mac in its prompts, and gives both the app window and the viewer page a plain dark theme with Set3 accents and a new icon. Deskreen keeps its interface in `app.asar`, so `build.sh` unpacks the pristine app from Homebrew's cached installer, applies `patch.py` with `alf.css` (app window) and `viewer.css` (viewer page), packs it again, writes the new archive hash into `Info.plist`, and signs the app with a local identity. Because the identity stays the same, macOS keeps the Screen Recording permission across rebuilds.
+Rebuilds Deskreen CE as a second screen for one known Mac. It captures at full pixel resolution instead of point size, shows a fixed host address in place of the Wi-Fi address and QR code, names the viewing Mac in its prompts, and gives both the app window and the viewer page a plain dark theme with Set3 accents and a new icon. Deskreen keeps its interface in `app.asar`, so `build.sh` unpacks the pristine app from Homebrew's cached installer, applies `patch.py` with `alf.css` (app window) and `viewer.css` (viewer page), packs it again, writes the new archive hash into `Info.plist`, and signs the app with a local identity. Because the identity stays the same, macOS keeps the Screen Recording permission across rebuilds.
 
 ## Example
 
@@ -24,7 +24,7 @@ Then delete the three files. The first signing asks for the login password; *Alw
 
 ## Settings
 
-The config file is shell variables: `SHARER` (the Mac running Deskreen), `HOST` (its address as the viewer reaches it), `VIEWER` (the Mac showing the stream), `VIEWER_IP` (the viewer's address, used to name it in the connection prompt), and optionally `IDENTITY` (default `Deskreen local`).
+The config file is shell variables: `SHARER` (the Mac running Deskreen), `HOST` (its address as the viewer reaches it), `VIEWER` (the Mac showing the stream), `VIEWER_IP` (the viewer's address, used to name it in the connection prompt), and optionally `CAPTURE_SCALE` and `IDENTITY`. `CAPTURE_SCALE` is the number of pixels captured per point, 2 by default, which keeps every pixel the screen draws. A smaller value, such as the viewer's panel width divided by the screen's width in points, sends fewer pixels and halves the viewer's decoding work, but Deskreen's capture shrinks the picture with a cruder filter than Safari's, so text comes out softer. `IDENTITY` names the signing identity, `Deskreen local` by default.
 
 ## Licence
 

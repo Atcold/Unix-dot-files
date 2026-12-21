@@ -4,7 +4,8 @@ Usage: python3 patch.py <extracted-app-dir>
 
 Reads the names from the environment, as build.sh sets them from its config file:
 SHARER (the Mac running Deskreen), HOST (its address as the viewer sees it),
-VIEWER (the Mac showing the stream), and VIEWER_IP (the viewer's address).
+VIEWER (the Mac showing the stream), VIEWER_IP (the viewer's address), and optionally
+CAPTURE_SCALE (pixels captured per point, default 2).
 """
 import glob
 import os
@@ -12,6 +13,7 @@ import sys
 
 root = sys.argv[1]
 SHARER, HOST, VIEWER, VIEWER_IP = (os.environ[k] for k in ("SHARER", "HOST", "VIEWER", "VIEWER_IP"))
+SCALE = os.environ.get("CAPTURE_SCALE", "2")
 assets = os.path.join(root, "out/renderer/assets")
 
 
@@ -25,13 +27,13 @@ def patch(path, pairs):
     open(path, "w", encoding="utf-8").write(s)
 
 
-# 1. Capture at the display's pixel size (Retina), not its point size.
+# 1. Capture at SCALE pixels per point instead of one.
 helper = glob.glob(os.path.join(assets, "helperRenderer-*.js"))[0]
 patch(helper, [
-    ("minWidth: width * minSizeMultiplier,", "minWidth: width * minSizeMultiplier * 2,"),
-    ("maxWidth: width * maxSizeMultiplier,", "maxWidth: width * maxSizeMultiplier * 2,"),
-    ("minHeight: height * minSizeMultiplier,", "minHeight: height * minSizeMultiplier * 2,"),
-    ("maxHeight: height * maxSizeMultiplier,", "maxHeight: height * maxSizeMultiplier * 2,"),
+    ("minWidth: width * minSizeMultiplier,", "minWidth: width * minSizeMultiplier * " + SCALE + ","),
+    ("maxWidth: width * maxSizeMultiplier,", "maxWidth: width * maxSizeMultiplier * " + SCALE + ","),
+    ("minHeight: height * minSizeMultiplier,", "minHeight: height * minSizeMultiplier * " + SCALE + ","),
+    ("maxHeight: height * maxSizeMultiplier,", "maxHeight: height * maxSizeMultiplier * " + SCALE + ","),
 ])
 
 # 2. Main window: title, fixed host address, and texts for the viewer.
