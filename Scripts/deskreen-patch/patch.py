@@ -14,6 +14,7 @@ import sys
 root = sys.argv[1]
 SHARER, HOST, VIEWER, VIEWER_IP = (os.environ[k] for k in ("SHARER", "HOST", "VIEWER", "VIEWER_IP"))
 SCALE = os.environ.get("CAPTURE_SCALE", "2")
+SEND = os.environ.get("SEND_SCALE", SCALE)
 assets = os.path.join(root, "out/renderer/assets")
 
 
@@ -35,6 +36,41 @@ patch(helper, [
     ("minHeight: height * minSizeMultiplier,", "minHeight: height * minSizeMultiplier * " + SCALE + ","),
     ("maxHeight: height * maxSizeMultiplier,", "maxHeight: height * maxSizeMultiplier * " + SCALE + ","),
 ])
+
+# 1b. Send SEND pixels per point: redraw each captured frame into a smaller canvas with the
+# high-quality filter, on the GPU, and stream the canvas. Chromium's own scaling is cruder.
+if float(SEND) < float(SCALE):
+    patch(helper, [
+        ("async function getStreamWithSource(chromeMediaSource,",
+         """async function getStreamWithSource(chromeMediaSource, sourceID, width, height, ...rest) {
+  const stream = await getStreamWithSourceAtCapture(chromeMediaSource, sourceID, width, height, ...rest);
+  if (!width || !height) return stream;
+  const video = document.createElement("video");
+  video.muted = true;
+  video.srcObject = stream;
+  await video.play();
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(width * """ + SEND + """);
+  canvas.height = Math.round(height * """ + SEND + """);
+  const ctx = canvas.getContext("2d", { alpha: false });
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  const draw = () => {
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    video.requestVideoFrameCallback(draw);
+  };
+  video.requestVideoFrameCallback(draw);
+  const out = canvas.captureStream(60);
+  const track = out.getVideoTracks()[0];
+  track.contentHint = "detail";
+  track.addEventListener("ended", () => stream.getTracks().forEach((t) => t.stop()));
+  const stop = track.stop.bind(track);
+  track.stop = () => { stream.getTracks().forEach((t) => t.stop()); stop(); };
+  window.__alfShrink = { video, canvas };
+  return out;
+}
+async function getStreamWithSourceAtCapture(chromeMediaSource,"""),
+    ])
 
 # 2. Main window: title, fixed host address, and texts for the viewer.
 main = [f for f in glob.glob(os.path.join(assets, "index-*.js"))
