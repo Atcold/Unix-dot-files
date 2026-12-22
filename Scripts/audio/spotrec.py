@@ -10,7 +10,7 @@ then wait for the verified position from 0 and the song's real length while
 one ffmpeg tapes BlackHole throughout. Length check per song; nothing else is
 trusted. Output: ~/Music/Spotify records/<Artist>/<Artist> - <Title>.mp3
 """
-import json, os, re, subprocess, sys, time
+import json, os, re, subprocess, sys, tempfile, time, urllib.parse, urllib.request
 
 OUT = os.path.expanduser("~/Music/Spotify records")
 DEVICE = "BlackHole 2ch"
@@ -56,6 +56,82 @@ def duration(path):
         return float(out)
     except ValueError:
         return 0.0
+
+
+def fetch_itunes_meta(artist, title, want_ms):
+    """Look up album, year, genre, track number, and 600x600 cover art on iTunes."""
+    def _query(term):
+        q = urllib.parse.urlencode({"term": term, "entity": "song", "limit": 8})
+        req = urllib.request.Request(f"https://itunes.apple.com/search?{q}",
+                                     headers={"User-Agent": "spotrec/1.0"})
+        return json.load(urllib.request.urlopen(req, timeout=15)).get("results", [])
+
+    try:
+        results = _query(f"{artist} {title}") or _query(title)
+    except Exception:
+        return None
+    if not results:
+        return None
+    title_l = title.lower()
+    artist_l = artist.lower().split("&")[0].split(",")[0].strip()
+
+    def score(r):
+        dt = abs(r.get("trackTimeMillis", 0) - want_ms) / 1000.0
+        rt = r.get("trackName", "").lower()
+        ra = r.get("artistName", "").lower()
+        t_ok = title_l[:10] in rt or rt[:10] in title_l
+        a_ok = artist_l[:6] in ra
+        return (0 if (t_ok and a_ok) else (1 if t_ok else 2), dt)
+
+    best = min(results, key=score)
+    if abs(best.get("trackTimeMillis", 0) - want_ms) > 25000 and artist_l[:6] not in best.get("artistName", "").lower():
+        return None
+    return best
+
+
+def embed_meta(path, artist, title, want_ms):
+    """Embed iTunes metadata and cover art losslessly; returns label string or None."""
+    hit = fetch_itunes_meta(artist, title, want_ms)
+    if not hit:
+        return None
+    album = hit.get("collectionName", "")
+    year = (hit.get("releaseDate") or "")[:4]
+    genre = hit.get("primaryGenreName", "")
+    tn, tc = hit.get("trackNumber"), hit.get("trackCount")
+    art_url = (hit.get("artworkUrl100") or "").replace("100x100bb", "600x600bb")
+    with tempfile.TemporaryDirectory() as tmp:
+        art_path = os.path.join(tmp, "cover.jpg")
+        has_art = False
+        if art_url:
+            try:
+                urllib.request.urlretrieve(art_url, art_path)
+                has_art = os.path.exists(art_path) and os.path.getsize(art_path) > 1000
+            except Exception:
+                has_art = False
+        out_tmp = path + ".tag.mp3"
+        cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", path]
+        if has_art:
+            cmd += ["-i", art_path, "-map", "0:a", "-map", "1:v", "-c", "copy",
+                    "-disposition:v:0", "attached_pic",
+                    "-metadata:s:v", "title=Album cover",
+                    "-metadata:s:v", "comment=Cover (front)"]
+        else:
+            cmd += ["-map", "0:a", "-c", "copy"]
+        cmd += ["-id3v2_version", "3", "-metadata", f"artist={artist}",
+                "-metadata", f"title={title}", "-metadata", f"album={album}"]
+        if year:
+            cmd += ["-metadata", f"date={year}"]
+        if genre:
+            cmd += ["-metadata", f"genre={genre}"]
+        if tn:
+            cmd += ["-metadata", f"track={tn}/{tc}" if tc else f"track={tn}"]
+        cmd.append(out_tmp)
+        if run(cmd).returncode == 0 and os.path.exists(out_tmp) and os.path.getsize(out_tmp) > 10000:
+            os.replace(out_tmp, path)
+            return f"{album} ({year})" if year else album
+        if os.path.exists(out_tmp):
+            os.remove(out_tmp)
+    return None
 
 
 def safe(name):
@@ -184,8 +260,10 @@ def main():
                  "-metadata", "album=Spazam records", cut])
             if duration(cut) > want * 0.8:
                 os.replace(cut, target)
+                tag = embed_meta(target, s["artist"], s["title"], int(s["ms"]))
+                suffix = f"  [{tag}]" if tag else ""
                 done += 1
-                print(f"{_c('32;1', 'ok')} {_fmt(got)} / {_fmt(want)}: {s['artist']} - {s['title']}", flush=True)
+                print(f"{_c('32;1', 'ok')} {_fmt(got)} / {_fmt(want)}: {s['artist']} - {s['title']}{suffix}", flush=True)
             else:
                 os.remove(cut)
                 print(f"{_c('31;1', 'FAIL cut')}: {s['artist']} - {s['title']}", flush=True)
