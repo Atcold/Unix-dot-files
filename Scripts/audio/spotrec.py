@@ -215,13 +215,13 @@ def main():
     todo_idx = 0
     todo_total = sum(
         1 for s in songs
-        if not (os.path.exists(os.path.join(OUT, safe(s["artist"]), safe(s["artist"]) + " - " + safe(s["title"]) + ".mp3"))
-                and duration(os.path.join(OUT, safe(s["artist"]), safe(s["artist"]) + " - " + safe(s["title"]) + ".mp3")) > 5)
+        if not (os.path.exists(os.path.join(OUT, safe(s["artist"]), safe(s["title"]) + ".mp3"))
+                and duration(os.path.join(OUT, safe(s["artist"]), safe(s["title"]) + ".mp3")) > 5)
     )
     try:
         for s in songs:
             want = s["ms"] / 1000
-            target = os.path.join(OUT, safe(s["artist"]), safe(s["artist"]) + " - " + safe(s["title"]) + ".mp3")
+            target = os.path.join(OUT, safe(s["artist"]), safe(s["title"]) + ".mp3")
             if os.path.exists(target) and duration(target) > 5:
                 print(f"{_c('36', 'skip')} (have it): {s['artist']} - {s['title']}", flush=True)
                 continue
