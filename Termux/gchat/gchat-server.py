@@ -22,9 +22,11 @@ that changed: a quiet half hour costs one call to Google.
 
 GET /health answers {"ok": true} to the same clients.
 
-Every answer of 500 or more goes to ~/.local/share/gchat/errors.log with its time and
-request line, and an error inside the server also leaves its traceback there, while the
-client gets 500 with the error's last line."""
+Every request goes to ~/.local/share/gchat/requests.log with its time, caller, request
+line, status, and duration. Every answer of 500 or more also goes to
+~/.local/share/gchat/errors.log with its time and request line, and an error inside the
+server also leaves its traceback there, while the client gets 500 with the error's last
+line."""
 import http.server
 import ipaddress
 import json
@@ -32,6 +34,7 @@ import os
 import re
 import socket
 import subprocess
+import time
 import traceback
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
@@ -44,6 +47,8 @@ KEYRING_PASSWORD = Path("~/.config/gogcli/keyring-password").expanduser()
 GOG = Path("~/.local/bin/gog").expanduser()
 TIMEOUT = 60
 ERRORS = Path("~/.local/share/gchat/errors.log").expanduser()
+REQUESTS = Path("~/.local/share/gchat/requests.log").expanduser()
+REQUESTS.parent.mkdir(parents=True, exist_ok=True)
 
 # Flags that would change whose data gog touches or which commands it allows.
 RESERVED = ("-a", "--account", "--client", "--access-token", "--home",
@@ -139,6 +144,7 @@ def latest(since):
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def reply(self, code, body):
+        self.status = code
         if code >= 500:
             error = body.get("error") if isinstance(body, dict) else ""
             log_error(f"{self.command} {self.path} -> {code}: {error}")
@@ -156,6 +162,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return False
 
     def guarded(self, handle):
+        started, self.status = time.monotonic(), None
         try:
             handle()
         except Exception as e:
@@ -164,6 +171,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.reply(500, {"error": f"{type(e).__name__}: {e}"})
             except OSError:
                 pass
+        finally:
+            with REQUESTS.open("a") as f:
+                f.write(f"{datetime.now().astimezone():%F %T %z} {peer(self.client_address[0])} "
+                        f"{self.command} {self.path} {self.status} {time.monotonic() - started:.1f}s\n")
 
     def do_GET(self):
         self.guarded(self.get)
