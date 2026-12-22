@@ -18,7 +18,7 @@ for name in AGENTS.md hooks.json; do
     ln -s "$source_dir/$name" "$target"
 done
 
-# Configure statusLine and altScreenMode in ~/.gemini/antigravity-cli/settings.json without touching other keys.
+# Configure statusLine, title, and altScreenMode in ~/.gemini/antigravity-cli/settings.json without touching other keys.
 BACKUP_DIR="$backup" python3 - <<'PY'
 import json, os, shutil
 path = os.path.expanduser("~/.gemini/antigravity-cli/settings.json")
@@ -29,6 +29,7 @@ if os.path.isfile(path):
         data = json.load(f)
 want = {
     "statusLine": {"type": "command", "command": "python3 ~/.settings/Antigravity/statusline.py"},
+    "title": {"type": "command", "command": "python3 ~/.settings/Antigravity/title.py"},
     "altScreenMode": "always",
 }
 if any(data.get(k) != v for k, v in want.items()):

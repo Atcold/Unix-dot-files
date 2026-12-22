@@ -12,4 +12,6 @@ Skills are already discovered automatically from `~/.agents/skills/` (a link to 
 
 `statusline.py` translates Antigravity’s `.quota` payload (`remaining_fraction`, `reset_time`, `reset_in_seconds`) into Claude Code’s `.rate_limits` format and pipes it into [`Claude/statusline.sh`](../Claude/statusline.sh), so both harnesses share one status line.
 
-From the repository root, run `bash Antigravity/install.sh` on each Mac to link `AGENTS.md` and `hooks.json` into `~/.gemini/config/` and set `statusLine` and `altScreenMode` (`"always"`, so `PgUp`/`PgDn` scroll the chat) in `~/.gemini/antigravity-cli/settings.json` (preserving all other keys). Run `bash Claude/install.sh` as well so the shared Claude instructions, rules, `writing-check.py`, and `statusline.sh` exist. Existing runtime files are backed up under `~/Work/Scratch/antigravity-setup/`.
+`title.py` prints `conversation_title` in sentence case (falling back to the basename of `cwd`) so terminal and tmux pane titles omit the `Antigravity CLI · ` prefix.
+
+From the repository root, run `bash Antigravity/install.sh` on each Mac to link `AGENTS.md` and `hooks.json` into `~/.gemini/config/` and set `statusLine`, `title`, and `altScreenMode` (`"always"`, so `PgUp`/`PgDn` scroll the chat) in `~/.gemini/antigravity-cli/settings.json` (preserving all other keys). Run `bash Claude/install.sh` as well so the shared Claude instructions, rules, `writing-check.py`, and `statusline.sh` exist. Existing runtime files are backed up under `~/Work/Scratch/antigravity-setup/`.
