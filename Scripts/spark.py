@@ -15,7 +15,8 @@ works outside the LAN too. The machine itself is reached over the tailnet.
   spark restart         off, then on --wait
   spark models          the model store on the Spark: number, org/name, size, what is served
   spark model <n|id>    what the Hub records for one of them: quantization, parameters, base model, licence; a running server adds its side
-  spark serving         what runs on the Spark: state, uptime, image, forwarded port
+  spark serving         what runs on the Spark: state, uptime, image, listening ports
+  spark open [<name>]   open a service's page in the browser; any part of the name picks it, none lists them
   spark speed           tokens per second from a live probe: first token, prompt processing, generation   [<model> [server]]
   spark serve           serve a model: start it, open its tunnel, wait for its API   [<model> [server] | tunnel]
   spark unserve         stop a served model, close its tunnel                        [<model> [server] | tunnel]
@@ -611,15 +612,136 @@ def unknown_model(cfg, model, server):
     return f"{head}; the table serves {dim(have)}"
 
 
-def serving(cfg):
-    if not ssh_up(cfg["host"]):
+# One shell script on the Spark, over one ssh connection, lists every container (P, docker ps
+# fields split by tabs) and what the port column needs: the ephemeral port range (E), every
+# listening TCP socket with its inode (L), and the socket inodes each container on the host
+# network holds (S). Docker reports published ports only for bridged containers; a container
+# on the host network shares the Spark's sockets, so its own processes, seen from inside it,
+# say which listening sockets are its. Each ssh login costs several round trips, so the whole
+# listing rides on one.
+SPARK_SCRIPT = r"""
+docker ps -a --format 'P	{{.Names}}	{{.State}}	{{.Status}}	{{.Image}}	{{.Ports}}' || exit 3
+sed 's/^/E /' /proc/sys/net/ipv4/ip_local_port_range
+awk '$4 == "0A" {print "L", $2, $10}' /proc/net/tcp /proc/net/tcp6
+for c in $(docker ps --filter network=host --format '{{.Names}}'); do
+  docker exec "$c" sh -c 'ls -l /proc/[0-9]*/fd 2>/dev/null' |
+    grep -o 'socket:\[[0-9]*\]' | tr -dc '0-9\n' | sort -u | sed "s/^/S $c /"
+done
+"""
+
+
+def socket_addr(hexaddr):
+    """'127.0.0.1:8000' for a loopback socket, ':5030' for one open on every address, from
+    /proc/net/tcp's hex form (IPv4 little-endian, IPv6 as four little-endian words)."""
+    addr, port = hexaddr.split(":")
+    port = int(port, 16)
+    if len(addr) == 8:
+        ip = ".".join(str(int(addr[i:i + 2], 16)) for i in (6, 4, 2, 0))
+        return f":{port}" if ip == "0.0.0.0" else f"{ip}:{port}"
+    if addr == "0" * 24 + "01000000":  # ::1
+        return f"[::1]:{port}"
+    return f":{port}"
+
+
+def host_ports(lines):
+    """{container: ['127.0.0.1:8000', …]} for running containers on the host network, from
+    SPARK_SCRIPT's E, L and S lines; ports in the ephemeral range (vLLM's internal links)
+    are left out."""
+    lo, hi, listening, held = 32768, 60999, {}, {}
+    for line in lines:
+        f = line.split()
+        if f[:1] == ["E"] and len(f) == 3:
+            lo, hi = int(f[1]), int(f[2])
+        elif f[:1] == ["L"] and len(f) == 3:
+            listening[f[2]] = f[1]
+        elif f[:1] == ["S"] and len(f) == 3:
+            held.setdefault(f[1], []).append(f[2])
+    out = {}
+    for name, inodes in held.items():
+        ports = {socket_addr(listening[i]) for i in inodes if i in listening}
+        ports = {p for p in ports if not lo <= int(p.rsplit(":", 1)[1]) <= hi}
+        out[name] = sorted(ports, key=lambda p: int(p.rsplit(":", 1)[1]))
+    return out
+
+
+def published_ports(ports):
+    """Docker's Ports field ('0.0.0.0:4533->4533/tcp, [::]:4533->4533/tcp') as the Spark's
+    side of each mapping: [':4533']."""
+    out = []
+    for m in re.finditer(r"(\S+):(\d+)->", ports):
+        host, port = m.groups()
+        p = f":{port}" if host in ("0.0.0.0", "[::]") else f"{host}:{port}"
+        if p not in out:
+            out.append(p)
+    return out
+
+
+def containers(cfg):
+    """[(name, state, status, image, ports)] for every container on the Spark, ports being
+    the listening ones of a running container: [':4533'], ['127.0.0.1:8000']."""
+    r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", cfg["host"],
+                        SPARK_SCRIPT], capture_output=True, text=True)
+    if r.returncode == 255:  # ssh's own failure: the machine never answered
         err(f"{bold(cfg['host'])} is not answering ssh: {cyan('spark on')} first")
-    # Quoted for the remote shell: the \t stays a two-character escape that docker expands
-    r = ssh_docker(cfg, "ps", "-a", "--format",
-                   "'{{.Names}}\\t{{.State}}\\t{{.Status}}\\t{{.Image}}'")
-    if r.returncode != 0:
-        err(f"docker ps: {r.stderr.strip().splitlines()[-1]}")
-    rows = sorted((l.split("\t") for l in r.stdout.splitlines() if l.strip()))
+    if r.returncode == 3:
+        err(f"docker ps: {(r.stderr.strip().splitlines() or ['failed'])[-1]}")
+    lines = r.stdout.splitlines()
+    rows = sorted((l.split("\t") + [""])[1:6] for l in lines if l.startswith("P\t"))
+    on_host = host_ports(lines)
+    return [(name, state, status, image,
+             (on_host.get(name) or published_ports(ports)) if state == "running" else [])
+            for name, state, status, image, ports in rows]
+
+
+def page_url(cfg, known, name, ports):
+    """(url, tunnel) for a container's page: its first port at the Spark's tailnet name,
+    or, for a [models] service that answers only on the Spark, this machine's end of its
+    tunnel, with the (local, remote) pair to open. None when no page can be reached."""
+    if not ports:
+        return None
+    host, num = ports[0].rsplit(":", 1)
+    if host in ("127.0.0.1", "[::1]"):
+        tag = known.get(name)
+        if not tag:
+            return None
+        # vLLM's root answers 404; its page is the API's own reference at /docs
+        return (f"http://localhost:{tag[2]}" + ("/docs" if tag[1] == "vllm" else ""),
+                (tag[2], tag[3]))
+    return f"http://{host or cfg['host']}:{num}", None
+
+
+def open_service(cfg, wanted):
+    """Open a container's page in the browser; with no name, list the ones it can open."""
+    known = known_services(cfg)
+    pages = [(r[0], page_url(cfg, known, r[0], r[4])) for r in containers(cfg)]
+    # A [models] service goes by its server's name (vllm), the word you type; the model
+    # rides along dim. Every other container goes by its own name.
+    pages = [(known[n][1] if n in known else n, known[n][0].split("/")[-1] if n in known else "",
+              n, p) for n, p in pages if p]
+    if not wanted:
+        if not pages:
+            print(dim(f"nothing on {cfg['host']} has a page to open"))
+            return
+        width = max(len(k) for k, *_ in pages) + 2
+        for key, model, _, (url, _) in pages:
+            print(f"  {bold(key)}{' ' * (width - len(key))}{cyan(url)}" + (dim(f"  {model}") if model else ""))
+        print(dim(f"  {cyan('spark open')} {dim('<name>')} opens one; any part of a name does"))
+        return
+    w = wanted.lower()
+    hits = [h for h in pages if w == h[0].lower()] or \
+           [h for h in pages if any(w in s.lower() for s in h[:3])]
+    if len(hits) != 1:
+        names = ", ".join(h[0] for h in hits) if hits else "nothing with a page"
+        err(f"{bold(wanted)} matches {dim(names)}: {cyan('spark open')} lists them")
+    _, _, name, (url, tunnel) = hits[0]
+    if tunnel:
+        ensure_tunnel(cfg, *tunnel)
+    subprocess.run(["open", url] if sys.platform == "darwin" else ["xdg-open", url])
+    ok(f"{bold(name)}: {cyan(url)}")
+
+
+def serving(cfg):
+    rows = containers(cfg)
     if not rows:
         print(dim(f"nothing on {cfg['host']}"))
         return
@@ -628,14 +750,21 @@ def serving(cfg):
     dflt = p[4] if p else None
     if dflt and dflt not in known:
         print(yellow(f"⚠ the config's default {bold(dflt)} matches no [models] triple"))
-    width = max(len(n) for n, *_ in rows) + 2
-    for name, state, status, image in rows:
+    def shown(name):
+        # a [models] service shows as server and model without its org: the Docker name
+        # (server-org--model) is derived from them and would set the column's width
         tag = known.get(name)
-        label = (bold(name) + (dim("  (default)") if name == dflt else "")) if tag else dim(name)
+        return f"{tag[1]} {tag[0].split('/')[-1]}" if tag else name
+
+    width = max(len(shown(n)) for n, *_ in rows) + 2
+    for name, state, status, image, listen in rows:
+        tag = known.get(name)
+        label = (bold(shown(name)) + (dim("  (default)") if name == dflt else "")) if tag else dim(name)
         st = green(state) if state == "running" else red(state)
-        fwd = (dim(f"  :{tag[3]}") + (dim(f" (Mac :{tag[2]})") if tag[2] != tag[3] else "")
-               if tag else dim("  not in [models]"))
-        print(f"  {label}{' ' * (width - len(name))}{st} {dim(status)}  {dim(image)}{fwd}")
+        fwd = dim("  " + " ".join(listen)) if listen else ""
+        if tag and tag[2] != tag[3]:
+            fwd += dim(f" (Mac :{tag[2]})")
+        print(f"  {label}{' ' * (width - len(shown(name)))}{st} {dim(status)}  {dim(image)}{fwd}")
 
 
 def serve(cfg, model=None, server=None):
@@ -1324,7 +1453,9 @@ COMMANDS = {
     "model": ("What the Hub records for one model: quantization, parameter count, the base "
               "model it was made from, licence, popularity. The number is spark models' row. "
               "A running server adds its side: endpoint, context window, backend.", []),
-    "serving": ("What runs on the Spark: state, uptime, image, forwarded port.", []),
+    "serving": ("What runs on the Spark: state, uptime, image, listening ports.", []),
+    "open": ("Open a service's page in the browser, at the first port it listens on. "
+             "Any part of the name picks it; with no name, it lists what it can open.", []),
     "speed": ("Tokens per second from a live probe: first token, prompt processing, "
               "generation, and what the service has served in total.", []),
     "serve": ("Serve a model: start its server, open its tunnel, wait for its API. "
@@ -1335,7 +1466,7 @@ COMMANDS = {
 }
 
 # Positional slots shown in the Usage line, in order
-USAGE = {"serving": "", "serve": "[<model> [server] | tunnel]",
+USAGE = {"serving": "", "open": "[<name>]", "serve": "[<model> [server] | tunnel]",
          "unserve": "[<model> [server] | tunnel]", "model": "<n | org/name>",
          "speed": "[<model> [server]]"}
 
@@ -1467,6 +1598,8 @@ def main():
             model_info(cfg, model)
         elif command == "serving":
             serving(cfg)
+        elif command == "open":
+            open_service(cfg, model)
         elif command == "speed":
             speed(cfg, model, server)
         elif command == "serve":
