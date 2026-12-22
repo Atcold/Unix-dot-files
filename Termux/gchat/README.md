@@ -11,7 +11,7 @@ curl 'http://alfdroid:8090/latest?since=2026-12-16T19:01:45Z'
 - **`GET /latest?since=`** answers every message after that time, in every chat, with sender names. It opens only the spaces whose last activity is newer, so a quiet check costs one call to Google.
 - **`GET /health`** answers `{"ok": true}`.
 
-Only the tailnet addresses in the config get an answer.
+Only the tailnet addresses in the config get an answer. Every answer of 500 or more is appended to `~/.local/share/gchat/errors.log` with its time and request, together with the traceback when the server itself failed.
 
 ## Install
 

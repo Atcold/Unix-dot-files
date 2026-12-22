@@ -20,7 +20,11 @@ own space list carries each space's last activity, which gog's `chat spaces list
 leaves out, so the server asks for it through `gog api call` and reads only the spaces
 that changed: a quiet half hour costs one call to Google.
 
-GET /health answers {"ok": true} to the same clients."""
+GET /health answers {"ok": true} to the same clients.
+
+Every answer of 500 or more goes to ~/.local/share/gchat/errors.log with its time and
+request line, and an error inside the server also leaves its traceback there, while the
+client gets 500 with the error's last line."""
 import http.server
 import ipaddress
 import json
@@ -28,6 +32,7 @@ import os
 import re
 import socket
 import subprocess
+import traceback
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -38,6 +43,7 @@ CONFIG = Path("~/.config/gchat/config.json").expanduser()
 KEYRING_PASSWORD = Path("~/.config/gogcli/keyring-password").expanduser()
 GOG = Path("~/.local/bin/gog").expanduser()
 TIMEOUT = 60
+ERRORS = Path("~/.local/share/gchat/errors.log").expanduser()
 
 # Flags that would change whose data gog touches or which commands it allows.
 RESERVED = ("-a", "--account", "--client", "--access-token", "--home",
@@ -47,6 +53,13 @@ config = json.loads(CONFIG.read_text())
 ALLOW = {ipaddress.ip_address(a) for a in config["allow"]}
 ENV = dict(os.environ, GOG_KEYRING_BACKEND="file",
            GOG_KEYRING_PASSWORD=KEYRING_PASSWORD.read_text().strip())
+
+
+def log_error(text):
+    """Append one error, with the time, to the error log."""
+    ERRORS.parent.mkdir(parents=True, exist_ok=True)
+    with ERRORS.open("a") as f:
+        f.write(f"{datetime.now().astimezone():%F %T %z} {text.rstrip()}\n")
 
 
 def peer(address):
@@ -126,6 +139,9 @@ def latest(since):
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def reply(self, code, body):
+        if code >= 500:
+            error = body.get("error") if isinstance(body, dict) else ""
+            log_error(f"{self.command} {self.path} -> {code}: {error}")
         data = json.dumps(body).encode() if not isinstance(body, bytes) else body
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
@@ -139,7 +155,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.reply(403, {"error": "forbidden"})
         return False
 
+    def guarded(self, handle):
+        try:
+            handle()
+        except Exception as e:
+            log_error(f"{self.command} {self.path} raised\n{traceback.format_exc()}")
+            try:
+                self.reply(500, {"error": f"{type(e).__name__}: {e}"})
+            except OSError:
+                pass
+
     def do_GET(self):
+        self.guarded(self.get)
+
+    def do_POST(self):
+        self.guarded(self.post)
+
+    def get(self):
         if not self.allowed():
             return
         url = urllib.parse.urlsplit(self.path)
@@ -159,7 +191,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except RuntimeError as e:
             self.reply(502, {"error": str(e)})
 
-    def do_POST(self):
+    def post(self):
         if not self.allowed():
             return
         if self.path != "/gog":
