@@ -1,6 +1,7 @@
 # Terminal
 
 - One command per call: no chains with `&&`, `;` or `|| ` of separate actions, so each step is seen, approved and reported on its own. A pipe that feeds one command into another is fine.
+- Every `ls` you write for me, in the pane, a deck, or a lesson, carries `-F`, so each folder shows its `/`.
 
 Keep keyboard focus where I left it. Use background app and pane operations that preserve focus. Change focus only when I explicitly ask.
 
