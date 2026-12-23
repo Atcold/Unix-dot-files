@@ -9,8 +9,9 @@ is already dark, such as slides on black, keeps its own colours. In daylight the
 in Skim, which reloads them on every rebuild. Sunset comes from the time zone's main city.
 
 With --to <peer>, the PDFs are synced to /tmp/pdf-show/ on the remote Mac with rsync and opened
-in Skim there. Locally, --fit resizes the front Skim window to the desktop bounds and --page <n>
-jumps to page <n>; with --to, pdf-show prints those commands to run on the peer directly.
+in Skim there. Locally, --fit resizes the front Skim window to the desktop bounds and zooms
+the page to fit, and --page <n> jumps to page <n>; with --to, pdf-show sends those scripts to
+osascript on the peer over ssh, on stdin.
 """
 import argparse, datetime as dt, math, os, shlex, subprocess, sys, time
 
@@ -70,12 +71,13 @@ def dark_page(f):
     return bool(pixels) and sum(pixels) / len(pixels) < 128
 
 
-def skim_fit_cmd():
-    return "osascript -e 'tell application \"Finder\" to set b to bounds of window of desktop' -e 'tell application \"Skim\" to set bounds of front window to b'"
+SKIM_FIT = '''tell application "Finder" to set b to bounds of window of desktop
+tell application "Skim" to set bounds of front window to b
+tell application "Skim" to set view settings of document 1 to {auto scales:true}'''
 
 
-def skim_page_cmd(page):
-    return f"osascript -e 'tell application \"Skim\" to go document 1 to page {page} of document 1'"
+def skim_page(page):
+    return f'tell application "Skim" to go document 1 to page {page} of document 1'
 
 
 def remote_show(peer, files, names, fit, page):
@@ -85,15 +87,14 @@ def remote_show(peer, files, names, fit, page):
     remote_files = ' '.join(shlex.quote(f'{remote_dir}/{n}') for n in names)
     subprocess.run(['ssh', peer, f'open -a Skim {remote_files}'], check=True)
     print(f'Skim on {peer}: {", ".join(names)}')
-    if fit:
-        print(f'Fit on {peer}: {skim_fit_cmd()}')
-    if page is not None:
-        print(f'Page on {peer}: {skim_page_cmd(page)}')
+    scripts = ([SKIM_FIT] if fit else []) + ([skim_page(page)] if page is not None else [])
+    for script in scripts:  # on stdin: ssh dies at once on AlfMAC5 when its arguments hold "osascript -e"
+        subprocess.run(['ssh', peer, 'osascript'], input=script, text=True, check=True)
 
 
 parser = argparse.ArgumentParser(add_help=True)
 parser.add_argument('--to', help='Sync PDFs to this SSH peer and open them in Skim there.')
-parser.add_argument('--fit', action='store_true', help='Resize front Skim window to fill the desktop.')
+parser.add_argument('--fit', action='store_true', help='Resize front Skim window to fill the desktop and zoom to fit.')
 parser.add_argument('--page', type=int, help='Jump Skim document 1 to this 1-based page number.')
 parser.add_argument('files', nargs='+')
 args = parser.parse_args()
@@ -134,7 +135,7 @@ for i, (f, name) in enumerate(zip(files, names)):
       set size of w to {{{col}, {row}}}{set_dark}
     end tell''')
 if app == 'Skim' and args.fit:
-    osa('tell application "Finder" to set b to bounds of window of desktop\ntell application "Skim" to set bounds of front window to b')
+    osa(SKIM_FIT)
 if app == 'Skim' and args.page is not None:
-    osa(f'tell application "Skim" to go document 1 to page {args.page} of document 1')
+    osa(skim_page(args.page))
 print(f'{app}{" (dark)" if dark else ""}: {", ".join(names)}')
