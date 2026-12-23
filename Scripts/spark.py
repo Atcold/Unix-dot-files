@@ -20,6 +20,7 @@ works outside the LAN too. The machine itself is reached over the tailnet.
   spark speed           tokens per second from a live probe: first token, prompt processing, generation   [<model> [server]]
   spark serve           serve a model: start it, open its tunnel, wait for its API   [<model> [server] | tunnel]
   spark unserve         stop a served model, close its tunnel                        [<model> [server] | tunnel]
+  spark proxy           start, stop, or inspect the Jellyfin LAN relay               [on | off | status]
   spark setup           names in ~/.config/spark/config.toml, login in the Keychain or a private file
 """
 # The block above `"""` is inline script metadata (PEP 723): `uv run --script`
@@ -55,7 +56,9 @@ DEFAULTS = {"plug": "AlfSPARK", "host": "alfspark", "keychain": "tplink-cloud",
             "model": "nvidia/Qwen3.8-Flash-Next-FP4-Local",
             # the hf CLI on the host, from voice-lab's venv: spark models shells out to it
             "hf": "~/voice-lab/hf/.venv/bin/hf",
-            "models": {"nvidia/Qwen3.8-Flash-Next-FP4-Local": ["vllm", 8000, 8000]}}
+            "models": {"nvidia/Qwen3.8-Flash-Next-FP4-Local": ["vllm", 8000, 8000]},
+            "proxy": {"name": "jellyfin-proxy", "port": 8096,
+                      "target": "https://watch.shukanlo.com", "path": "/jellyfin"}}
 RUNNING_W = 10  # above this, the machine is running (AlfSPARK idles at ~24 W)
 STANDBY_W = 5   # below this, it is shut down (its standby draw is ~1.4 W)
 
@@ -121,6 +124,8 @@ def config():
         # [models] merges into the built-in, so the file may list only extra models
         if "models" in loaded:
             loaded["models"] = {**DEFAULTS["models"], **loaded["models"]}
+        if "proxy" in loaded:
+            loaded["proxy"] = {**DEFAULTS["proxy"], **loaded["proxy"]}
         cfg.update(loaded)
     return cfg
 
@@ -229,7 +234,7 @@ def ssh_tunnel_pid(port):
         except OSError:
             continue
         if (len(cmd) > 3 and cmd[0].split("/")[-1] == "ssh" and "-L" in cmd
-                and cmd[cmd.index("-L") + 1].startswith(("127.0.0.1:", "localhost:"))
+                and cmd[cmd.index("-L") + 1].startswith(("127.0.0.1:", "localhost:", "0.0.0.0:"))
                 and f":{port}:" in cmd[cmd.index("-L") + 1]):
             return pid, cmd
     return None
@@ -776,6 +781,17 @@ def serve(cfg, model=None, server=None):
         model, server = None, None
     p = pick(cfg, model, server)
     if p is None:
+        if model and server is None and ssh_up(cfg["host"]):
+            state = ssh_docker(cfg, "inspect", "-f", "{{.State.Status}}", model)
+            if state.returncode == 0:
+                if state.stdout.strip() == "running":
+                    ok(f"{bold(model)} already running")
+                else:
+                    started = ssh_docker(cfg, "start", model)
+                    if started.returncode != 0:
+                        err(f"docker start: {(started.stderr.strip().splitlines() or ['failed'])[-1]}")
+                    ok(f"{bold(model)}: {green('started')}")
+                return
         err(unknown_model(cfg, model or cfg["model"], server))
     model, server, local, remote, name = p
     # the cursor goes away the moment Enter is pressed, not when the repaint
@@ -975,6 +991,21 @@ def unserve(cfg, model=None, server=None):
         model, server = None, None
     p = pick(cfg, model, server)
     if p is None:
+        if model and server is None:
+            if not ssh_up(cfg["host"]):
+                err(f"{bold(cfg['host'])} is not answering ssh: {cyan('spark on')} first")
+            state = ssh_docker(cfg, "inspect", "-f", "{{.State.Status}}", model)
+            if state.returncode == 0:
+                if state.stdout.strip() == "running":
+                    stopped = ssh_docker(cfg, "stop", model)
+                    if stopped.returncode != 0:
+                        err(f"docker stop: {(stopped.stderr.strip().splitlines() or ['failed'])[-1]}")
+                    ok(f"{bold(model)}: {red('stopped')}")
+                else:
+                    ok(f"{bold(model)} already stopped")
+                if model == cfg["proxy"]["name"] and close_tunnel(int(cfg["proxy"]["port"])):
+                    ok(f"tunnel {bold(device_name())}:{accent(str(cfg['proxy']['port']))} {red('closed')}")
+                return
         err(unknown_model(cfg, model or cfg["model"], server))
     model, server, local, remote, name = p
     if tunnel_only:
@@ -1010,6 +1041,142 @@ def unserve(cfg, model=None, server=None):
             ok(f"tunnel :{local} left open: not this service's ({dim(f'-L {spec} → {target}')})")
     elif isinstance(held, str):
         ok(f"tunnel :{local} left alone: {held} holds the port, not ssh")
+
+
+def lan_ip():
+    """This machine's LAN IPv4 address for sharing a local tunnel with the TV."""
+    if sys.platform == "darwin":
+        for iface in ("en0", "en1"):
+            r = subprocess.run(["ipconfig", "getifaddr", iface], capture_output=True, text=True)
+            if r.returncode == 0 and r.stdout.strip():
+                return r.stdout.strip()
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("192.168.1.1", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except OSError:
+        return "127.0.0.1"
+
+
+def proxy_tailscale_ip(cfg):
+    r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
+                        cfg["host"], "tailscale ip -4"], capture_output=True, text=True)
+    ip = (r.stdout.strip().splitlines() or [""])[0]
+    if r.returncode != 0 or not ip:
+        err(f"could not read Tailscale IPv4 from {bold(cfg['host'])}")
+    return ip
+
+
+def proxy_url(cfg):
+    p = cfg["proxy"]
+    return f"http://{lan_ip()}:{p['port']}{p['path']}"
+
+
+def proxy_status(cfg):
+    p = cfg["proxy"]
+    name, port, host = p["name"], int(p["port"]), cfg["host"]
+    if not ssh_up(host):
+        print(f"{dim('proxy')}   {bold(name)} {dim(f'({host})')}: {red('no ssh access to ' + host)}")
+    else:
+        r = ssh_docker(cfg, "inspect", "-f", "{{.State.Status}} {{.State.StartedAt}}", name)
+        state = "" if r.returncode else r.stdout.strip().partition(" ")[0]
+        if state == "running":
+            started = r.stdout.strip().partition(" ")[2]
+            print(f"{dim('proxy')}   {bold(name)} {dim(f'({host})')}: {green(f'running {uptime_text(started)}')}")
+        else:
+            print(f"{dim('proxy')}   {bold(name)} {dim(f'({host})')}: {yellow(state or 'container not found')}")
+    t = tunnel(port)
+    url = proxy_url(cfg)
+    if isinstance(t, tuple):
+        print(f"{dim('tunnel')}  {bold(device_name())}:{accent(str(port))} {green('open')} -> {cyan(url)}")
+    elif isinstance(t, str):
+        print(f"{dim('tunnel')}  {bold(device_name())}:{accent(str(port))} {red(f'held by {t}, not ssh')}")
+    else:
+        print(f"{dim('tunnel')}  {bold(device_name())}:{accent(str(port))} {red('closed')}")
+
+
+def proxy_on(cfg):
+    p = cfg["proxy"]
+    name, port, target = p["name"], int(p["port"]), p["target"]
+    if not ssh_up(cfg["host"]):
+        err(f"{bold(cfg['host'])} is not answering ssh: {cyan('spark on')} first")
+    ts_ip = proxy_tailscale_ip(cfg)
+    state = ssh_docker(cfg, "inspect", "-f", "{{.State.Status}}", name)
+    if state.returncode != 0:
+        host_hdr = target.removeprefix("https://").removeprefix("http://").split("/")[0]
+        caddyfile = (f":{port} {{\n"
+                     f"    reverse_proxy {target} {{\n"
+                     f"        header_up Host {host_hdr}\n"
+                     f"        header_up Origin {target}\n"
+                     f"        header_up Referer {target}/\n"
+                     f"        flush_interval -1\n"
+                     f"        transport http {{\n"
+                     f"            versions 1.1\n"
+                     f"        }}\n"
+                     f"    }}\n"
+                     f"}}\n")
+        setup_cmd = (f"mkdir -p ~/.config/{name} && "
+                     f"cat > ~/.config/{name}/Caddyfile && "
+                     f"docker run -d --name {name} --restart unless-stopped "
+                     f"-p {ts_ip}:{port}:{port} "
+                     f"-v ~/.config/{name}/Caddyfile:/etc/caddy/Caddyfile:ro caddy:2-alpine")
+        r = subprocess.run(["ssh", "-o", "BatchMode=yes", cfg["host"], setup_cmd],
+                           input=caddyfile, capture_output=True, text=True)
+        if r.returncode != 0:
+            err(f"proxy start: {(r.stderr.strip().splitlines() or ['failed'])[-1]}")
+        ok(f"{bold(name)} on {bold(cfg['host'])}:{accent(str(port))}: {green('created')}")
+    elif state.stdout.strip() != "running":
+        started = ssh_docker(cfg, "start", name)
+        if started.returncode != 0:
+            err(f"docker start: {(started.stderr.strip().splitlines() or ['failed'])[-1]}")
+        ok(f"{bold(name)} on {bold(cfg['host'])}:{accent(str(port))}: {green('started')}")
+    else:
+        ok(f"{bold(name)} on {bold(cfg['host'])}:{accent(str(port))} {dim('already running')}")
+    if isinstance(tunnel(port), tuple):
+        ok(f"tunnel {bold(device_name())}:{accent(str(port))} {dim('already open')}")
+    else:
+        r = subprocess.run(["ssh", "-fN", "-o", "ExitOnForwardFailure=yes",
+                            "-o", "ServerAliveInterval=30", "-L",
+                            f"0.0.0.0:{port}:{ts_ip}:{port}", cfg["host"]],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            err(f"tunnel: {r.stderr.strip()}")
+        ok(f"tunnel {bold(device_name())}:{accent(str(port))} {dim('→')} {bold(cfg['host'])}:{accent(str(port))} {green('open')}")
+    ok(f"open {cyan(proxy_url(cfg))} in Safari, then AirPlay from the player")
+
+
+def proxy_off(cfg):
+    p = cfg["proxy"]
+    name, port = p["name"], int(p["port"])
+    if close_tunnel(port):
+        ok(f"tunnel {bold(device_name())}:{accent(str(port))} {red('closed')}")
+    else:
+        ok(f"tunnel {bold(device_name())}:{accent(str(port))} {dim('already closed')}")
+    if not ssh_up(cfg["host"]):
+        ok(f"{bold(cfg['host'])} is already down")
+        return
+    state = ssh_docker(cfg, "inspect", "-f", "{{.State.Status}}", name)
+    if state.returncode == 0 and state.stdout.strip() == "running":
+        stopped = ssh_docker(cfg, "stop", name)
+        if stopped.returncode != 0:
+            err(f"docker stop: {(stopped.stderr.strip().splitlines() or ['failed'])[-1]}")
+        ok(f"{bold(name)}: {red('stopped')}")
+    else:
+        ok(f"{bold(name)} {dim('already stopped')}")
+
+
+def proxy(cfg, action=None):
+    act = (action or "status").lower()
+    if act in ("status", "s"):
+        proxy_status(cfg)
+    elif act in ("on", "up", "start"):
+        proxy_on(cfg)
+    elif act in ("off", "down", "stop"):
+        proxy_off(cfg)
+    else:
+        err(f"Unknown proxy action {bold(act)}: use {cyan('on')}, {cyan('off')}, or {cyan('status')}")
 
 
 def banner_lines(lines):
@@ -1462,13 +1629,15 @@ COMMANDS = {
               "With tunnel, open just this machine's pipe.", []),
     "unserve": ("Stop a served model, close its tunnel. With tunnel, close just "
                 "this machine's pipe and leave the service running.", []),
+    "proxy": ("Start, stop, or inspect the Jellyfin reverse proxy on the Spark and its "
+              "LAN SSH tunnel on this machine (so AirPlay pulls directly over Wi-Fi).", []),
     "setup": ("Once per machine: the plug, the machine, and your TP-Link login.", []),
 }
 
 # Positional slots shown in the Usage line, in order
 USAGE = {"serving": "", "open": "[<name>]", "serve": "[<model> [server] | tunnel]",
-         "unserve": "[<model> [server] | tunnel]", "model": "<n | org/name>",
-         "speed": "[<model> [server]]"}
+         "unserve": "[<model> [server] | tunnel]", "proxy": "[on | off | status]",
+         "model": "<n | org/name>", "speed": "[<model> [server]]"}
 
 
 # What `spark <command> --help` adds below the one-line summary
@@ -1606,6 +1775,8 @@ def main():
             serve(cfg, model, server)
         elif command == "unserve":
             unserve(cfg, model, server)
+        elif command == "proxy":
+            proxy(cfg, model)
     except (KeyboardInterrupt, EOFError):  # ^C, or ^D at a question: stop quietly
         print("\n" + dim("cancelled"))
         sys.exit(130)  # 128 + SIGINT, what a shell reports for ^C
