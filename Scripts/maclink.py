@@ -362,7 +362,48 @@ def cmd_status(peer: str | None, detail: bool) -> int:
     return 0
 
 
-def cmd_set_tb(local_ip: str, peer: str, peer_ip: str, mask: str) -> int:
+def valid_hostname(name: str) -> bool:
+    return bool(re.match(r"^[a-zA-Z0-9][a-zA-Z0-9.-]*$", name))
+
+
+def update_etc_hosts_script() -> str:
+    return (
+        "import pathlib, sys; "
+        "ip, name = sys.argv[1], sys.argv[2]; "
+        "p = pathlib.Path('/etc/hosts'); "
+        "lines = [l for l in p.read_text().splitlines() "
+        "if name not in l.split('#', 1)[0].split()[1:]]; "
+        "lines.append(f'{ip}\\t{name}'); "
+        "p.write_text('\\n'.join(lines) + '\\n')"
+    )
+
+
+def set_hosts_entry_local(ip: str, name: str) -> tuple[int, str]:
+    proc = subprocess.run(
+        ["sudo", "python3", "-c", update_etc_hosts_script(), ip, name],
+        check=False,
+    )
+    return proc.returncode, "" if proc.returncode == 0 else f"exit {proc.returncode}"
+
+
+def set_hosts_entry_remote(peer: str, ip: str, name: str) -> tuple[int, str]:
+    remote_cmd = (
+        f"sudo python3 -c {shlex.quote(update_etc_hosts_script())} "
+        f"{shlex.quote(ip)} {shlex.quote(name)}"
+    )
+    proc = subprocess.run(["ssh", "-t", peer, remote_cmd], check=False)
+    return proc.returncode, "" if proc.returncode == 0 else f"exit {proc.returncode}"
+
+
+def cmd_set_tb(
+    local_ip: str,
+    peer: str,
+    peer_ip: str,
+    mask: str,
+    hosts: bool,
+    local_name: str | None,
+    peer_name: str | None,
+) -> int:
     for ip in (local_ip, peer_ip, mask):
         if not valid_ipv4(ip):
             print(f"{red('FAIL')} Invalid IPv4 address: {ip}")
@@ -384,6 +425,26 @@ def cmd_set_tb(local_ip: str, peer: str, peer_ip: str, mask: str) -> int:
         print(f"{red('FAIL')} {peer}: {out_p}")
         return 1
     print(f"{green('OK  ')} {cyan(peer)} Thunderbolt Bridge -> {bold(peer_ip)} ({mask})")
+
+    if hosts:
+        _, p_host = ssh_run(peer, "scutil --get LocalHostName")
+        l_alias = local_name or f"{l_name.lower()}-tb"
+        p_alias = peer_name or f"{(p_host or peer).lower()}-tb"
+        for alias in (l_alias, p_alias):
+            if not valid_hostname(alias):
+                print(f"{red('FAIL')} Invalid hostname: {alias}")
+                return 2
+        rc_hl, err_hl = set_hosts_entry_local(peer_ip, p_alias)
+        if rc_hl != 0:
+            print(f"{red('FAIL')} {l_name} /etc/hosts ({p_alias}): {err_hl}")
+            return 1
+        print(f"{green('OK  ')} {cyan(l_name)} /etc/hosts -> {bold(peer_ip)} {p_alias}")
+        rc_hp, err_hp = set_hosts_entry_remote(peer, local_ip, l_alias)
+        if rc_hp != 0:
+            print(f"{red('FAIL')} {peer} /etc/hosts ({l_alias}): {err_hp}")
+            return 1
+        print(f"{green('OK  ')} {cyan(peer)} /etc/hosts -> {bold(local_ip)} {l_alias}")
+
     print()
     return cmd_status(peer, detail=False)
 
@@ -452,20 +513,48 @@ def main() -> int:
         parser.add_argument("peer", help="SSH host alias for the other Mac.")
         parser.add_argument("peer_ip", help="Manual IPv4 address for the other Mac.")
         parser.add_argument("--mask", default="255.255.255.0", help="Subnet mask (default: 255.255.255.0).")
+        if argv[0] == "set-tb":
+            parser.add_argument(
+                "--hosts",
+                action="store_true",
+                help="Also update /etc/hosts on both Macs with <localhost>-tb aliases (uses sudo).",
+            )
+            parser.add_argument("--local-name", help="Override this Mac's /etc/hosts alias.")
+            parser.add_argument("--peer-name", help="Override the peer Mac's /etc/hosts alias.")
         args = parser.parse_args(argv)
         if args.cmd == "set-tb":
-            return cmd_set_tb(args.local_ip, args.peer, args.peer_ip, args.mask)
+            return cmd_set_tb(
+                args.local_ip,
+                args.peer,
+                args.peer_ip,
+                args.mask,
+                args.hosts,
+                args.local_name,
+                args.peer_name,
+            )
         return cmd_set_usb(args.local_ip, args.peer, args.peer_ip, args.mask)
+
+    sub_lines = [
+        ("maclink [peer] [--detail]", "check TB/Ethernet, Wi-Fi, and Tailnet"),
+        ("maclink set-tb <local-ip> <peer> <peer-ip> [--hosts]", "set Thunderbolt Bridge IPs (and /etc/hosts)"),
+        ("maclink set-usb <local-ip> <peer> <peer-ip>", "set manual USB Ethernet IPs"),
+    ]
+    sub_w = max(len(cmd) for cmd, _ in sub_lines)
+    epilog_rows = []
+    for cmd, desc in sub_lines:
+        padded = f"{cmd:<{sub_w}}"
+        if padded.startswith("maclink set-tb"):
+            styled = f"{bold('maclink')} {yellow('set-tb')}{padded[len('maclink set-tb'):]}"
+        elif padded.startswith("maclink set-usb"):
+            styled = f"{bold('maclink')} {yellow('set-usb')}{padded[len('maclink set-usb'):]}"
+        else:
+            styled = f"{bold('maclink')}{padded[len('maclink'):]}"
+        epilog_rows.append(f"  {styled}  {dim(desc)}")
 
     parser = argparse.ArgumentParser(
         prog="maclink",
         description="Check TB/Ethernet, Wi-Fi, and Tailnet links between two Macs, or set manual link IPs.",
-        epilog=(
-            f"{cyan('Subcommands:')}\n"
-            f"  {bold('maclink')} [peer] [--detail]                   {dim('check TB/Ethernet, Wi-Fi, and Tailnet')}\n"
-            f"  {bold('maclink')} {yellow('set-tb')} <local-ip> <peer> <peer-ip>  {dim('set manual Thunderbolt Bridge IPs')}\n"
-            f"  {bold('maclink')} {yellow('set-usb')} <local-ip> <peer> <peer-ip> {dim('set manual USB Ethernet IPs')}"
-        ),
+        epilog=f"{cyan('Subcommands:')}\n" + "\n".join(epilog_rows),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("peer", nargs="?", help="Optional SSH host alias for the other Mac.")

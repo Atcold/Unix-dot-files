@@ -61,8 +61,8 @@ Rebuilds Deskreen CE as a dark, Retina second screen for one known Mac, from the
 
 ## `maclink.py`
 
-Checks the TB/Ethernet, Wi-Fi, and Tailnet links between two Macs (with parallel pings and coloured, aligned output), and sets manual IPv4 addresses on `Thunderbolt Bridge` or an active `USB Ethernet` service. Link it onto the `PATH` as `maclink` with `ln -s ~/.settings/Scripts/maclink.py ~/.local/bin/maclink`.
+Checks the TB/Ethernet, Wi-Fi, and Tailnet links between two Macs (with parallel pings and coloured, aligned output), sets manual IPv4 addresses on `Thunderbolt Bridge` or an active `USB Ethernet` service, and optionally adds `<localhost>-tb` entries to `/etc/hosts` on both Macs with `--hosts` (override with `--local-name` and `--peer-name`). Link it onto the `PATH` as `maclink` with `ln -s ~/.settings/Scripts/maclink.py ~/.local/bin/maclink`.
 
-  maclink [peer] [--detail]                   check TB/Ethernet, Wi-Fi, and Tailnet
-  maclink set-tb <local-ip> <peer> <peer-ip>  set manual Thunderbolt Bridge IPs
-  maclink set-usb <local-ip> <peer> <peer-ip> set manual USB Ethernet IPs
+  maclink [peer] [--detail]                             check TB/Ethernet, Wi-Fi, and Tailnet
+  maclink set-tb <local-ip> <peer> <peer-ip> [--hosts]  set Thunderbolt Bridge IPs (and /etc/hosts)
+  maclink set-usb <local-ip> <peer> <peer-ip>           set manual USB Ethernet IPs
