@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """Open PDFs side by side on the screen next to the terminal.
 
-  pdf-show a.pdf [b.pdf …]
+  pdf-show [--to <peer>] [--fit] [--page <n>] a.pdf [b.pdf …]
 
 Between sunset and sunrise they open in Preview with View ▸ Use Dark Appearance for PDF, after
 every Preview document is closed (Preview names windows by file name alone); a PDF whose first page
 is already dark, such as slides on black, keeps its own colours. In daylight they open
 in Skim, which reloads them on every rebuild. Sunset comes from the time zone's main city.
+
+With --to <peer>, the PDFs are synced to /tmp/pdf-show/ on the remote Mac with rsync and opened
+in Skim there. Locally, --fit resizes the front Skim window to the desktop bounds and --page <n>
+jumps to page <n>; with --to, pdf-show prints those commands to run on the peer directly.
 """
-import datetime as dt, math, os, subprocess, sys, time
+import argparse, datetime as dt, math, os, shlex, subprocess, sys, time
 
 CITY = {'America/New_York': (40.71, -74.01), 'Europe/Rome': (41.90, 12.50)}
 
@@ -66,8 +70,41 @@ def dark_page(f):
     return bool(pixels) and sum(pixels) / len(pixels) < 128
 
 
-files = [os.path.abspath(f) for f in sys.argv[1:]]
+def skim_fit_cmd():
+    return "osascript -e 'tell application \"Finder\" to set b to bounds of window of desktop' -e 'tell application \"Skim\" to set bounds of front window to b'"
+
+
+def skim_page_cmd(page):
+    return f"osascript -e 'tell application \"Skim\" to go document 1 to page {page} of document 1'"
+
+
+def remote_show(peer, files, names, fit, page):
+    remote_dir = '/tmp/pdf-show'
+    subprocess.run(['ssh', peer, f'mkdir -p {remote_dir}'], check=True)
+    subprocess.run(['rsync', '-a', *files, f'{peer}:{remote_dir}/'], check=True)
+    remote_files = ' '.join(shlex.quote(f'{remote_dir}/{n}') for n in names)
+    subprocess.run(['ssh', peer, f'open -a Skim {remote_files}'], check=True)
+    print(f'Skim on {peer}: {", ".join(names)}')
+    if fit:
+        print(f'Fit on {peer}: {skim_fit_cmd()}')
+    if page is not None:
+        print(f'Page on {peer}: {skim_page_cmd(page)}')
+
+
+parser = argparse.ArgumentParser(add_help=True)
+parser.add_argument('--to', help='Sync PDFs to this SSH peer and open them in Skim there.')
+parser.add_argument('--fit', action='store_true', help='Resize front Skim window to fill the desktop.')
+parser.add_argument('--page', type=int, help='Jump Skim document 1 to this 1-based page number.')
+parser.add_argument('files', nargs='+')
+args = parser.parse_args()
+
+files = [os.path.abspath(f) for f in args.files]
 names = [os.path.basename(f) for f in files]
+
+if args.to:
+    remote_show(args.to, files, names, args.fit, args.page)
+    sys.exit(0)
+
 dark = night()
 app = 'Preview' if dark else 'Skim'
 if dark:
@@ -96,4 +133,8 @@ for i, (f, name) in enumerate(zip(files, names)):
       set position of w to {{{int(x) + i % cols * col}, {int(y) + i // cols * row}}}
       set size of w to {{{col}, {row}}}{set_dark}
     end tell''')
+if app == 'Skim' and args.fit:
+    osa('tell application "Finder" to set b to bounds of window of desktop\ntell application "Skim" to set bounds of front window to b')
+if app == 'Skim' and args.page is not None:
+    osa(f'tell application "Skim" to go document 1 to page {args.page} of document 1')
 print(f'{app}{" (dark)" if dark else ""}: {", ".join(names)}')
