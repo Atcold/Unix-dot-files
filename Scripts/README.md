@@ -58,3 +58,11 @@ Single-file tools for the self-hosted music library: `audio-pipe.py` (listen whi
 ## `deskreen-patch/`
 
 Rebuilds Deskreen CE as a dark, Retina second screen for one known Mac, from the installer Homebrew caches, and signs it with a local identity so its Screen Recording permission survives rebuilds. See [deskreen-patch/README.md](deskreen-patch/README.md).
+
+## `maclink.py`
+
+Checks the TB/Ethernet, Wi-Fi, and Tailnet links between two Macs (with parallel pings and coloured, aligned output), and sets manual IPv4 addresses on `Thunderbolt Bridge` or an active `USB Ethernet` service. Link it onto the `PATH` as `maclink` with `ln -s ~/.settings/Scripts/maclink.py ~/.local/bin/maclink`.
+
+  maclink [peer] [--detail]                   check TB/Ethernet, Wi-Fi, and Tailnet
+  maclink set-tb <local-ip> <peer> <peer-ip>  set manual Thunderbolt Bridge IPs
+  maclink set-usb <local-ip> <peer> <peer-ip> set manual USB Ethernet IPs
