@@ -105,15 +105,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         k = key()
 
-        def public_link(port):
+        def public_link(port, path=""):
             """A Funnel link with the key, because a home-screen shortcut keeps its own cookies;
             the page is only served on the tailnet or to the key's holders. The address may
             break only after a dot or before the port, never inside a word."""
             if not name:
                 # droid-serve is down or not logged in: say so where the link would be
                 return '<span class=down>public<small>down: droid-serve is not logged in</small></span>'
-            link = f"https://{name}:{port}/" + (f"?k={k}" if k else "")
-            shown = name.replace(".", ".<wbr>") + f"<wbr>:{port}"
+            where = f":{port}/" if port else f"/{path}/"
+            link = f"https://{name}{where}" + (f"?k={k}" if k else "")
+            shown = name.replace(".", ".<wbr>") + f"<wbr>{where.rstrip('/')}"
             return f'<a href="{html.escape(link)}">public<small>{shown}</small></a>'
 
         system = ("" if public else '<div class=card style="--c:#bebada"><h2>System</h2>'
@@ -122,6 +123,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.reply(PAGE.read_text().replace("%%HOST%%", host)
                    .replace("%%RADIO_PUBLIC%%", public_link(8443))
                    .replace("%%CUCINA_PUBLIC%%", public_link(10000))
+                   .replace("%%DIZIONARIO_PUBLIC%%", public_link(None, "dizionario"))
                    .replace("%%SYSTEM%%", system).encode())
 
     def reply(self, body):
