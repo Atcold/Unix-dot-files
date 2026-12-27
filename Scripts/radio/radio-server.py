@@ -55,6 +55,9 @@ import uuid
 from pathlib import Path
 from urllib.parse import quote, unquote, urlparse
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import weblog  # noqa: E402
+
 try:
     import paho.mqtt.client as mqtt          # the Rai reader below; install.sh adds it on the droid
 except ImportError:
@@ -244,6 +247,8 @@ def ensure_config():
     <accesslog>access.log</accesslog>
     <errorlog>error.log</errorlog>
     <loglevel>1</loglevel>
+    <logsize>1024</logsize>
+    <logarchive>0</logarchive>
   </logging>
 </icecast>
 """)
@@ -1576,13 +1581,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path, _, query = self.path.partition("?")
         self.handle_api(path, query)
 
+    def log_request(self, code="-", size="-"):
+        # Keep a record of what players request, without the page's polls, segments, and logos
+        weblog.write(LOGDIR / "requests.log", self, code,
+                     r"/api/(status|watch)|/hls/|/logo/|/art/|/favicon\.ico|.*\.m3u8$")
+
     def log_message(self, fmt, *args):
-        # Keep a record of what players request: which path, which method, from whom.
-        try:
-            with open(LOGDIR / "requests.log", "a") as f:
-                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {self.address_string()} {fmt % args}\n")
-        except Exception:
-            pass
+        pass
 
 
 def probe():

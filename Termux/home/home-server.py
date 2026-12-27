@@ -8,15 +8,20 @@ import http.server
 import json
 import secrets
 import subprocess
+import sys
 from pathlib import Path
 
 import status
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Scripts"))
+import weblog  # noqa: E402
 
 PORT = 8000
 PAGE = Path(__file__).with_name("index.html")
 TS = Path("~/.local/share/tailscale/tailscaled.sock").expanduser()
 TSBIN = Path("~/.local/bin/tailscale").expanduser()
 KEY = Path("~/.local/share/radio/key").expanduser()
+LOG = Path("~/.local/share/home/requests.log").expanduser()
 APP_ICON = Path("~/.local/share/home/app-icon.png").expanduser()
 
 # The tab icon: the Android robot's head in pink, drawn in the radio icon's line style; a
@@ -126,6 +131,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def log_request(self, code="-", size="-"):
+        weblog.write(LOG, self, code, r"/favicon\.ico|/apple-touch-icon")
 
     def log_message(self, *args):
         pass

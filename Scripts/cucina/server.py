@@ -11,10 +11,13 @@ import secrets
 import threading
 import time
 import urllib.request
+import sys
 import xml.etree.ElementTree as ET
 import recipes
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import weblog  # noqa: E402
 CACHE = Path(os.getenv('XDG_CACHE_HOME', str(Path.home()/'.cache')))/'cucina'
 DATA = Path(os.getenv('XDG_DATA_HOME', str(Path.home()/'.local/share')))/'cucina'
 SITEMAP = 'https://ricette.giallozafferano.it/sitemap/ricette.xml'
@@ -275,10 +278,10 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError,OSError) as error:
             self.reply({'error':str(error)},400)
 
-    def log_message(self, fmt, *args):
-        if self.path.startswith(('/api/screen','/api/status')):
-            return
-        super().log_message(fmt,*args)
+    def log_request(self, code='-', size='-'):
+        # Requests go to their own log; errors stay in the server's own output
+        weblog.write(DATA/'requests.log', self, code,
+                     r'/api/(screen|status)|/image|/icon/|/favicon\.ico|/apple-touch-icon|/manifest\.json')
 
 
 def serve(host, port):
