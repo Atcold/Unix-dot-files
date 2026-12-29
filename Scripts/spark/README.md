@@ -1,12 +1,12 @@
 # spark
 
-`spark` runs AlfSPARK end to end from any machine, macOS or Termux. It powers the Kasa smart plug through TP-Link's cloud, starts the container that serves a model, opens this machine's ssh tunnel to it, and reports each fact on its own line.
+`spark` runs a model server on a Kasa smart plug end to end, from any machine, macOS or Termux. It powers the plug through TP-Link's cloud, starts the container that serves a model, opens this machine's ssh tunnel to it, and reports each fact on its own line.
 
 - **`spark s`**: the plug, the tailnet, the service, the tunnel, and the API.
-- **`spark on [--wait]`, `off`, `restart`**: power AlfSPARK through its plug.
+- **`spark on [--wait]`, `off`, `restart`**: power the server through its plug.
 - **`spark serve [<model> [server] | tunnel]`**: starts a service, opens the tunnel, and waits for the API; `tunnel` joins a service already running.
 - **`spark unserve …`**: stops it; `tunnel` closes only this machine's tunnel.
-- **`spark serving`**: what runs on AlfSPARK.
+- **`spark serving`**: what runs on the server.
 - **`spark models`**: the model store, numbered, heaviest first.
 - **`spark model <n | org/name>`**: what the Hub records: quantization, parameters, base model, and licence.
 - **`spark speed`**: tokens per second from a live probe: first token, prefill, and generation.

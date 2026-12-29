@@ -10,6 +10,8 @@ Single-file tools for recording, listening, fetching, and browsing the self-host
 ## Install
 
 ```sh
+brew install ffmpeg switchaudio-osx mpv
+brew install --cask blackhole-2ch
 ln -s ~/.settings/Scripts/audio/spotrec.py ~/.local/bin/spotrec
 ln -s ~/.settings/Scripts/audio/audio-pipe.py ~/.local/bin/audio-pipe
 ln -s ~/.settings/Scripts/audio/slsk-fetch.py ~/.local/bin/slsk-fetch

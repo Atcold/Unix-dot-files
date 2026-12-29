@@ -1,6 +1,6 @@
 # dizionario
 
-`dizionario.py` serves an Italian dictionary page on port 8083 of the droid.
+`dizionario.py` serves an Italian dictionary page on port 8083, from Termux.
 
 - **Entries**: a word's Treccani, Hoepli, and Garzanti definitions come from dict.numerosamente.it in three tabs, with its etymology and the words around it. A tap on any word looks it up.
 - **Fallback**: a word the copy lacks, such as `glucosio`, comes from the dictionaries' own sites: Treccani's vocabolario search, Hoepli's entry, and Garzanti's entry.
@@ -9,9 +9,9 @@
 - **Marks**: the voiced s and z show as Garzanti's ʃ and ʒ, ġ marks a hard gl, and ï a hiatus. Searching ignores them.
 
 ```
-http://droid:8083/?q=rivaleggiare    # one entry
-http://droid:8083/cronologia         # searched words
-http://droid:8083/stato              # index crawl, cache, and history sizes
+http://server:8083/?q=rivaleggiare    # one entry
+http://server:8083/cronologia         # searched words
+http://server:8083/stato              # index crawl, cache, and history sizes
 ```
 
 ## Running it

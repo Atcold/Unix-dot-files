@@ -24,7 +24,7 @@ Slides are separated by `---`. A line's first characters give its kind:
 - **`! `**: a step to follow, with keys in square brackets.
 - **`> `**: a note shown once the command has run.
 - **`| `**: a line drawn as it is, for diagrams. `code` is orange, and in a two-column row the label before a gap of two spaces is green.
-- **`@ machine: linserv1, AlfDROID`**: at the top, names by kind (machine, program, port, file, format, section), which every slide colours by kind.
+- **`@ machine: server1, server2`**: at the top, names by kind (machine, program, port, file, format, section), which every slide colours by kind.
 - **Any other line**: text, with `code` in backticks.
 
 After the deck changes, `pkill -USR1 -f '/slides(\.py)? '` reloads it on the same slide; after `slides.py` changes, the same signal starts the new version. Any other program matching the pattern stops.
