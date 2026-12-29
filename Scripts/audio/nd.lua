@@ -315,9 +315,12 @@ local function draw_info()
   local out = { "\27[H\27[2J" }
   out[#out + 1] = clip(rgb("bebada", "Track info", true), cols) .. "\27[K\n"
   out[#out + 1] = clip(dim(string.rep("─", math.min(cols, 68))), cols) .. "\27[K\n"
+  local idx = 0
   for _, r in ipairs(rows) do
     if r[2] and r[2] ~= "" then
-      out[#out + 1] = clip(dim(string.format("%-14s", r[1])) .. r[2], cols) .. "\27[K\n"
+      idx = idx + 1
+      local col = COLOURS[(idx - 1) % #COLOURS + 1]
+      out[#out + 1] = clip(dim(string.format("%-14s", r[1])) .. rgb(col, r[2], idx == 1), cols) .. "\27[K\n"
     end
   end
   out[#out + 1] = "\27[K\n" .. clip(dim("g get album · i or Esc close"), cols) .. "\27[K\n\27[J" .. string.format("\27[%d;1H", height())
