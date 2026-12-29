@@ -160,13 +160,16 @@ local function progress_bar(width)
 end
 
 local function set_status()
+  if cur_notice ~= "" then
+    mp.set_property("term-status-msg", rgb("ffffb3", "♪ " .. clip(cur_notice, math.max(10, columns() - 4))))
+    return
+  end
   local lead_txt = cur_lead ~= 0.0 and string.format("  ·  lead %+.2fs", cur_lead) or ""
-  local note_txt = cur_notice ~= "" and ("  ·  " .. cur_notice) or ""
   local w = bar_width()
   last_filled = filled_count(w)
   local bar = progress_bar(w)
   mp.set_property("term-status-msg",
-    "\27[2m♪ ${?pause==yes:\27[38;2;253;180;98mpaused\27[0m  \27[2m}${time-pos}" .. bar .. "\27[2m  -${time-remaining}  ·  vol ${volume}%" .. lead_txt .. note_txt .. "\27[0m")
+    "\27[2m♪ ${?pause==yes:\27[38;2;253;180;98mpaused\27[0m  \27[2m}${time-pos}" .. bar .. "\27[2m  -${time-remaining}  ·  vol ${volume}%" .. lead_txt .. "\27[0m")
 end
 
 mp.register_script_message("nd-notice", function(msg)
