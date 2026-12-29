@@ -72,7 +72,7 @@ local function format_dots(n)
 end
 
 local function draw_all()
-  if modal then return end
+  if modal or info_modal then return end
   local h = height()
   local cols = columns()
   local out = { "\27[H" }
@@ -484,18 +484,29 @@ mp.register_event("file-loaded", function()
   set_status()
 end)
 
-mp.observe_property("term-size/w", "number", function()
+local last_w, last_h = columns(), height()
+
+local function on_resize()
+  last_w, last_h = columns(), height()
   if cur_title ~= "" then set_status() end
   if modal then
+    io.write("\27[2J\27[H")
+    io.flush()
     draw_menu()
+  elseif info_modal then
+    draw_info()
   elseif header_done then
+    io.write("\27[2J\27[H")
+    io.flush()
     draw_all()
   end
-end)
+end
 
-mp.observe_property("term-size/h", "number", function()
-  if not modal and header_done then
-    draw_all()
+mp.observe_property("term-size/w", "number", on_resize)
+mp.observe_property("term-size/h", "number", on_resize)
+mp.add_periodic_timer(0.25, function()
+  if columns() ~= last_w or height() ~= last_h then
+    on_resize()
   end
 end)
 
