@@ -5,6 +5,28 @@ This goal is not too ambitious since we are starting from my personal settings (
 
 How to use the tools installed from here: [`CHEATSHEET.md`](CHEATSHEET.md).
 
+Each folder holds the settings of one tool or system:
+
+- [**Antigravity**](Antigravity/README.md): Antigravity's global instructions, hooks, and status line.
+- [**Bash**](Bash/README.md): the shared `bashrc`, loaded by the Mac, Linux, and CIMS ones, and a cheatsheet.
+- [**CIMS**](CIMS/): the `bashrc` for the CIMS cluster.
+- [**Claude**](Claude/README.md): Claude Code's global instructions, rules, and hooks, shared with Codex, Antigravity, and OpenCode.
+- [**Codex**](Codex/README.md): Codex's global instructions and hooks.
+- [**Eza**](Eza/): the colour theme of `eza`, the `ls` replacement.
+- [**Git**](Git/): the `gitconfig`.
+- [**LaTeX**](LaTeX/): the `latexmkrc`, TeXstudio's settings, and a font-renaming script.
+- [**Libs**](Libs/README.md): Python modules shared by the scripts.
+- [**Linux**](Linux/): the Linux `bashrc` and terminal colours.
+- [**Mac**](Mac/README.md): the Mac `bashrc`, Karabiner, the Terminal theme, and keeping the Mac's name.
+- [**Nvim**](Nvim/README.md): Neovim, set up for the Obsidian vault.
+- [**OpenCode**](OpenCode/README.md): OpenCode's plugin for the shared hooks.
+- [**Printer**](Printer/README.md): the HP Color LaserJet CP1215 driver for macOS.
+- [**Ranger**](Ranger/): the Ranger file manager's colours and icons.
+- [**Scripts**](Scripts/README.md): small tools and services, each in its own folder.
+- [**Termux**](Termux/README.md): Termux, the Linux terminal app on Android.
+- [**Tmux**](Tmux/README.md): the `tmux.conf`, status-line scripts, and a cheatsheet.
+- [**Vim**](Vim/README.md): the `vimrc`, its plugins, and a cheatsheet.
+
 
 ## Setting up your Mac
 
@@ -67,7 +89,7 @@ On the CIMS cluster, run `CIMS/install.sh` instead: it links `~/.bashrc` to `CIM
 
 ## MacOS
 
-In order to customise your *Terminal* application, you can simply import the file `Mac-Terminal/Monokai.terminal` and set it as default.
+In order to customise your *Terminal* application, you can simply import the file `Mac/Monokai.terminal` and set it as default.
 
 
 # Substituting <kbd>Caps Lock</kbd> with <kbd>Ctrl</kbd>
