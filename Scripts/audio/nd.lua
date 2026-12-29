@@ -185,7 +185,7 @@ mp.register_script_message("nd-notice", function(msg)
 end)
 
 mp.add_key_binding("g", "grab-album", function()
-  mp.set_property("user-data/nd-grab", tostring(os.time()))
+  mp.set_property("user-data/nd-grab", tostring(mp.get_time()))
 end)
 
 mp.observe_property("time-pos", "number", function(_, val)
