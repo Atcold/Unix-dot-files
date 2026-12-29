@@ -6,7 +6,7 @@ brew install font-caskaydia-cove-nerd-font  # terminal Nerd Font (icon glyphs + 
 brew install mac-mouse-fix
 pipx install python-kasa  # kasa: Kasa smart plugs over the LAN
 mkdir -p $HOME/.local/bin  # spark: AlfSPARK on/off from anywhere (Scripts/README.md)
-ln -sf "$(cd "$(dirname "$0")/.." && pwd)/Scripts/spark.py" $HOME/.local/bin/spark
+ln -sf "$(cd "$(dirname "$0")/.." && pwd)/Scripts/spark/spark.py" $HOME/.local/bin/spark
 brew install task  # Taskwarrior: config and tasks shared through Dropbox
 mkdir -p $HOME/.config
 ln -sfn $HOME/Dropbox/Apps/taskwarrior/config $HOME/.config/task
@@ -20,7 +20,7 @@ echo 'Making AlfFONT, the terminal font'
 # covers U+01CD/U+01CE and then stops, so the third tone of i, o and u and all four
 # tones of ü have no glyph: the terminal substitutes a proportional face mid-word and
 # the column drifts. The Mac key symbols ⌘ ⌥ ⇧ ⌃ are missing too, and the borrowed ones
-# spill over the next letter. Scripts/patch_cascadia_font.py assembles the pinyin
+# spill over the next letter. Scripts/cascadia-font/patch_cascadia_font.py assembles the pinyin
 # letters from pieces the font already has, copies the four symbols from Menlo, turns
 # off the <= and <<= ligatures, and writes an AlfFONT family beside the original, which
 # is the family Monokai.terminal asks for. uv supplies fonttools without installing it
@@ -30,7 +30,7 @@ for FACE in ExtraLight ExtraLightItalic Bold BoldItalic; do
     FONT="$HOME/Library/Fonts/CaskaydiaCoveNerdFont-$FACE.ttf"
     if [ -f "$FONT" ]; then
         uv run --with fonttools --quiet python \
-            "$(dirname "$0")/../Scripts/patch_cascadia_font.py" "$FONT"
+            "$(dirname "$0")/../Scripts/cascadia-font/patch_cascadia_font.py" "$FONT"
     else
         echo "Skipping AlfFONT $FACE: $FONT is not installed."
     fi

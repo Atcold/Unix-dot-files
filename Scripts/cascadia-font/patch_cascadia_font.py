@@ -2,7 +2,7 @@
 """Patch Cascadia Code / Caskaydia Cove for the terminal: pinyin, Mac key symbols, ligatures.
 
     uv run --with fonttools --quiet python \
-        Scripts/patch_cascadia_font.py \
+        Scripts/cascadia-font/patch_cascadia_font.py \
         ~/Library/Fonts/CaskaydiaCoveNerdFont-ExtraLight.ttf
 
 Cascadia Code covers U+01CD/U+01CE (Ǎ ǎ) and then stops: U+01CF through U+01DC

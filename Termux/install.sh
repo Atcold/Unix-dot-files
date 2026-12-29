@@ -25,7 +25,7 @@ ln -sfn $(pwd)/boot $HOME/.termux/boot
 # font file and derives bold and italic from it.
 FONT_TMP="$(mktemp -d)"
 curl -L https://github.com/ryanoasis/nerd-fonts/releases/latest/download/CascadiaCode.tar.xz | tar xJf - -C "$FONT_TMP"
-uv run --with fonttools --quiet python ../Scripts/patch_cascadia_font.py "$FONT_TMP/CaskaydiaCoveNerdFont-ExtraLight.ttf"
+uv run --with fonttools --quiet python ../Scripts/cascadia-font/patch_cascadia_font.py "$FONT_TMP/CaskaydiaCoveNerdFont-ExtraLight.ttf"
 cp "$FONT_TMP/AlfFONT-ExtraLight.ttf" $HOME/.termux/font.ttf
 rm -rf "$FONT_TMP"
 termux-reload-settings
