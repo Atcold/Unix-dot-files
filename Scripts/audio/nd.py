@@ -89,7 +89,8 @@ COMMANDS = [
     ("artists", "", "List artists with album counts."),
     ("artist", "<n|word>", "Play artist tracks (shuffled; --no-shuffle)."),
     ("albums", "[artist]", "List albums sorted by publication year."),
-    ("album", "<n|word>", "Play an album in track order (--shuffle)."),
+    ("album", "<word> [#]", "Play an album in order from track # (--shuffle)."),
+    ("update", "", "Refresh the local albums cache from all servers."),
     ("setup", "", "Save login to ~/.config/nd/credentials."),
     ("help", "", "Show this help (-h, --help)."),
 ]
@@ -1144,6 +1145,10 @@ def main(args):
         setup()
         return
     ensure_host()
+    if rest == ["update"]:
+        found = refresh_albums_cache()
+        ok(f"Updated cache: {len(found)} complete albums.")
+        return
     if rest in (["list"], ["--list"]):
         list_playlists()
         return
