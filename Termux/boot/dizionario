@@ -1,0 +1,7 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# status: dizionario | dizionario/dizionario.py | 8083 | dictionary
+# Run by Termux:Boot when the phone starts: the Italian dictionary page on :8083. It starts
+# the crawl of the site's lemma list on its own if the list was never built.
+if ! pgrep -f "dizionario/dizionario[.]py$" > /dev/null; then
+    setsid -f python3 $HOME/.settings/Scripts/dizionario/dizionario.py > $HOME/.local/share/dizionario/server.log 2>&1 < /dev/null
+fi
