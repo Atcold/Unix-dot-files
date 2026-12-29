@@ -2,14 +2,21 @@
 
 Single-file tools for recording, listening, fetching, and browsing the self-hosted music library.
 
-- **`audio-pipe.py`**: forwards `BlackHole 2ch` to `External Headphones` (or speakers) while `spotrec.py` records, passing samples untouched. Pass a level from `0.0` to `1.0` to set the headphone hardware volume through CoreAudio without changing the default output.
-- **`spotrec.py`**: records a JSON queue of Spotify tracks from `BlackHole 2ch` into `~/Music/Spotify records/` as 320 kbps MP3s with live `m:ss` countdown, ANSI colours, track-ID verification, smart rewind, clean `^C` exit, an `External Headphones` chime before switching tracks, and automatic iTunes metadata and cover-art tagging (`ffmpeg -c copy`).
-- **`nd.py`**: browses and plays playlists from Navidrome (`~/.config/nd/credentials`).
-- **`slsk-fetch.py`**: queues one good copy of each song in a CSV list (`artist`, `title`) through [slskd](https://github.com/slskd/slskd)'s API (`~/.config/slsk-fetch/key`), saves outcomes to `~/.local/state/slsk-fetch/results.csv`, and writes an `.m3u` playlist for Navidrome.
+- **`spotrec.py`**: records a JSON queue of Spotify tracks from `BlackHole 2ch` into `~/Music/Spotify records/` as 320 kbit/s MP3s. It checks each track's ID, rewinds smartly, chimes in `External Headphones` before the next track, and tags each file with iTunes metadata and cover art.
+- **`audio-pipe.py`**: plays `BlackHole 2ch` on `External Headphones` or the speakers while `spotrec.py` records, with the samples untouched. A level from `0.0` to `1.0` sets the headphones' volume without changing the default output.
+- **`slsk-fetch.py`**: queues one good copy of each song in a CSV of `artist` and `title` through [slskd](https://github.com/slskd/slskd)'s API, saves what happened to each in `~/.local/state/slsk-fetch/results.csv`, and writes an `.m3u` playlist for Navidrome.
+- **`nd.py`**: browses and plays Navidrome's playlists.
 
 ## Install
 
-    ln -s ~/.settings/Scripts/audio/audio-pipe.py ~/.local/bin/audio-pipe
-    ln -s ~/.settings/Scripts/audio/spotrec.py ~/.local/bin/spotrec
-    ln -s ~/.settings/Scripts/audio/nd.py ~/.local/bin/nd
-    ln -s ~/.settings/Scripts/audio/slsk-fetch.py ~/.local/bin/slsk-fetch
+```sh
+ln -s ~/.settings/Scripts/audio/spotrec.py ~/.local/bin/spotrec
+ln -s ~/.settings/Scripts/audio/audio-pipe.py ~/.local/bin/audio-pipe
+ln -s ~/.settings/Scripts/audio/slsk-fetch.py ~/.local/bin/slsk-fetch
+ln -s ~/.settings/Scripts/audio/nd.py ~/.local/bin/nd
+```
+
+## Settings
+
+- **`~/.config/slsk-fetch/key`**: slskd's API key.
+- **`~/.config/nd/credentials`**: Navidrome's login.
