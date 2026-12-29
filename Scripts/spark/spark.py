@@ -15,7 +15,9 @@ works outside the LAN too. The machine itself is reached over the tailnet.
   spark restart         off, then on --wait
   spark models          the model store on the Spark: number, org/name, size, what is served
   spark model <n|id>    what the Hub records for one of them: quantization, parameters, base model, licence; a running server adds its side
-  spark serving         what runs on the Spark: state, uptime, image, listening ports
+  spark ps              every container on the Spark: state, uptime, image, listening ports
+  spark start <name>    start a stopped container
+  spark stop <name>     stop a running container
   spark open [<name>]   open a service's page in the browser; any part of the name picks it, none lists them
   spark speed           tokens per second from a live probe: first token, prompt processing, generation   [<model> [server]]
   spark serve           serve a model: start it, open its tunnel, wait for its API   [<model> [server] | tunnel]
@@ -466,7 +468,7 @@ async def status(cfg):
     print(f"{dim('tailnet')} {bold(cfg['host'])}: {path}")
     if on and w > RUNNING_W:
         # status answers one question: is the default model being served? What is
-        # stopped is detail work for spark serving. With no service there is no pipe
+        # stopped is detail work for spark ps. With no service there is no pipe
         # to hold and no API to ask: service, tunnel, and api all report none.
         p = pick(cfg)
         if p is None:
@@ -745,7 +747,7 @@ def open_service(cfg, wanted):
     ok(f"{bold(name)}: {cyan(url)}")
 
 
-def serving(cfg):
+def ps(cfg):
     rows = containers(cfg)
     if not rows:
         print(dim(f"nothing on {cfg['host']}"))
@@ -756,12 +758,15 @@ def serving(cfg):
     if dflt and dflt not in known:
         print(yellow(f"⚠ the config's default {bold(dflt)} matches no [models] triple"))
     def shown(name):
-        # a [models] service shows as server and model without its org: the Docker name
-        # (server-org--model) is derived from them and would set the column's width
+        # a [models] service shows by its server name: the Docker name and model ID
+        # would push the column wide
         tag = known.get(name)
-        return f"{tag[1]} {tag[0].split('/')[-1]}" if tag else name
+        return tag[1] if tag else name
 
-    width = max(len(shown(n)) for n, *_ in rows) + 2
+    def label_plain(name):
+        return shown(name) + ("  (default)" if name == dflt and name in known else "")
+
+    col_w = max(len(label_plain(n)) for n, *_ in rows) + 2
     for name, state, status, image, listen in rows:
         tag = known.get(name)
         label = (bold(shown(name)) + (dim("  (default)") if name == dflt else "")) if tag else dim(name)
@@ -769,7 +774,47 @@ def serving(cfg):
         fwd = dim("  " + " ".join(listen)) if listen else ""
         if tag and tag[2] != tag[3]:
             fwd += dim(f" (Mac :{tag[2]})")
-        print(f"  {label}{' ' * (width - len(shown(name)))}{st} {dim(status)}  {dim(image)}{fwd}")
+        print(f"  {label}{' ' * (col_w - len(label_plain(name)))}{st} {dim(status)}  {dim(image)}{fwd}")
+
+
+def start_container(cfg, name):
+    """Start a stopped Docker container on the Spark."""
+    if not name:
+        err(f"Give a container name: {cyan('spark ps')} lists them")
+    if not ssh_up(cfg["host"]):
+        err(f"{bold(cfg['host'])} is not answering ssh: {cyan('spark on')} first")
+    state = ssh_docker(cfg, "inspect", "-f", "{{.State.Status}}", name)
+    if state.returncode != 0:
+        err(f"{bold(name)} on {cfg['host']}: {state.stderr.strip().splitlines()[-1]} "
+            f"({cyan('spark ps')} shows what exists)")
+    if state.stdout.strip() == "running":
+        ok(f"{bold(name)} already running")
+        return
+    started = ssh_docker(cfg, "start", name)
+    if started.returncode != 0:
+        err(f"docker start: {(started.stderr.strip().splitlines() or ['failed'])[-1]}")
+    ok(f"{bold(name)}: {green('started')}")
+
+
+def stop_container(cfg, name):
+    """Stop a running Docker container on the Spark."""
+    if not name:
+        err(f"Give a container name: {cyan('spark ps')} lists them")
+    if not ssh_up(cfg["host"]):
+        err(f"{bold(cfg['host'])} is not answering ssh: {cyan('spark on')} first")
+    state = ssh_docker(cfg, "inspect", "-f", "{{.State.Status}}", name)
+    if state.returncode != 0:
+        err(f"{bold(name)} on {cfg['host']}: {state.stderr.strip().splitlines()[-1]} "
+            f"({cyan('spark ps')} shows what exists)")
+    if state.stdout.strip() == "running":
+        stopped = ssh_docker(cfg, "stop", name)
+        if stopped.returncode != 0:
+            err(f"docker stop: {(stopped.stderr.strip().splitlines() or ['failed'])[-1]}")
+        ok(f"{bold(name)}: {red('stopped')}")
+    else:
+        ok(f"{bold(name)} already stopped")
+    if name == cfg["proxy"]["name"] and close_tunnel(int(cfg["proxy"]["port"])):
+        ok(f"tunnel {bold(device_name())}:{accent(str(cfg['proxy']['port']))} {red('closed')}")
 
 
 def serve(cfg, model=None, server=None):
@@ -816,7 +861,7 @@ def serve(cfg, model=None, server=None):
                 while not ssh_up(cfg["host"]):
                     if time.monotonic() - start > 300:
                         err(f"{bold(cfg['host'])} powered on but not answering ssh after {dur(300)}: "
-                            f"{cyan('spark status')} and {cyan('spark serving')} say more")
+                            f"{cyan('spark status')} and {cyan('spark ps')} say more")
                     time.sleep(1)
                 ok(f"{bold(cfg['host'])} up after {accent(f'{time.monotonic() - start:.0f} s')}")
             else:
@@ -831,7 +876,7 @@ def serve(cfg, model=None, server=None):
         state = ssh_docker(cfg, "inspect", "-f", "{{.State.Status}}", name)
         if state.returncode != 0:
             err(f"{bold(name)} on {cfg['host']}: {state.stderr.strip().splitlines()[-1]} "
-                f"({cyan('spark serving')} shows what exists)")
+                f"({cyan('spark ps')} shows what exists)")
         if state.stdout.strip() == "running":
             ok(f"{bold(name)} already running")
             # attaching to a boot already in flight: its start lines are not this
@@ -856,7 +901,7 @@ def serve(cfg, model=None, server=None):
         ensure_tunnel(cfg, local, remote)
         if server not in STAGE_PARSER:  # only a server spark can read is waited for
             ok(f"{bold(name)} up; {bold(server)} has no health check spark knows, "
-               f"{cyan('spark serving')} to see state")
+               f"{cyan('spark ps')} to see state")
             return
         # Nothing to watch when the far end already answers: an attach to a model
         # that is serving prints its line and leaves. The frame is for a boot in
@@ -1620,7 +1665,9 @@ COMMANDS = {
     "model": ("What the Hub records for one model: quantization, parameter count, the base "
               "model it was made from, licence, popularity. The number is spark models' row. "
               "A running server adds its side: endpoint, context window, backend.", []),
-    "serving": ("What runs on the Spark: state, uptime, image, listening ports.", []),
+    "ps": ("Every container on the Spark: state, uptime, image, listening ports.", []),
+    "start": ("Start a stopped container on the Spark.", []),
+    "stop": ("Stop a running container on the Spark.", []),
     "open": ("Open a service's page in the browser, at the first port it listens on. "
              "Any part of the name picks it; with no name, it lists what it can open.", []),
     "speed": ("Tokens per second from a live probe: first token, prompt processing, "
@@ -1635,7 +1682,7 @@ COMMANDS = {
 }
 
 # Positional slots shown in the Usage line, in order
-USAGE = {"serving": "", "open": "[<name>]", "serve": "[<model> [server] | tunnel]",
+USAGE = {"ps": "", "start": "<name>", "stop": "<name>", "open": "[<name>]", "serve": "[<model> [server] | tunnel]",
          "unserve": "[<model> [server] | tunnel]", "proxy": "[on | off | status]",
          "model": "<n | org/name>", "speed": "[<model> [server]]"}
 
@@ -1674,7 +1721,7 @@ DETAILS = {
         "request for time to first token, a long prompt for how fast it reads, and a",
         "256-token request for how fast it writes.",
         f"The {dim('served')} line is vLLM's own counters, so it counts every request",
-        f"since the service started, not just this probe. {cyan('spark serving')} shows",
+        f"since the service started, not just this probe. {cyan('spark ps')} shows",
         "how long that is.",
     ],
 }
@@ -1765,8 +1812,12 @@ def main():
             models(cfg)
         elif command == "model":
             model_info(cfg, model)
-        elif command == "serving":
-            serving(cfg)
+        elif command == "ps":
+            ps(cfg)
+        elif command == "start":
+            start_container(cfg, model)
+        elif command == "stop":
+            stop_container(cfg, model)
         elif command == "open":
             open_service(cfg, model)
         elif command == "speed":

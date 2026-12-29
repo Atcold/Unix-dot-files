@@ -1,14 +1,21 @@
 #!/usr/bin/env python3
 """nd: my Navidrome library, in the terminal, like radio.
 
-  nd                show this help
-  nd play [word]    shuffle the library (200 songs) or the playlist matching <word>
-  nd <word>         shorthand for nd play <word>, e.g. nd swing
-  nd list           list playlists and track counts
-  nd setup          save login to ~/.config/nd/credentials (mode 600)
-  nd help           this help (-h, --help)
+  nd                  show this help
+  nd play [n|word]    shuffle the library (200 songs), or playlist <n|word>
+  nd <word>           shorthand for nd play <word>, e.g. nd swing
+  nd list             list playlists with numbers and track counts
+  nd artists          list artists with numbers and album counts
+  nd artist <n|word>  play all tracks by an artist (shuffled unless --no-shuffle)
+  nd albums [artist]  list albums sorted by year (all, or for one artist)
+  nd album <n|word>   play an album in track order (--shuffle to shuffle)
+  nd setup            save login to ~/.config/nd/credentials (mode 600)
+  nd help             this help (-h, --help)
+
+Options: --host <name> (default: try alfdroid, fall back to alfspark via spark on)
+         --no-shuffle / --shuffle
 """
-import getpass, json, os, re, sys, urllib.parse, urllib.request
+import array, bisect, concurrent.futures, getpass, json, os, re, shutil, socket, subprocess, sys, threading, time, tomllib, urllib.parse, urllib.request
 
 CREDS = os.path.expanduser("~/.config/nd/credentials")
 
@@ -21,8 +28,43 @@ def saved_host():
     return "alfdroid"
 
 
+EXPLICIT_HOST = bool(os.environ.get("ND_HOST"))
 HOST = os.environ.get("ND_HOST") or saved_host()
 API = f"http://{HOST}:4533/rest"
+
+
+def port_open(host, port=4533, timeout=2.0):
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def switch_to_spark(reason):
+    """Switch from the default host to alfspark, powering it on if needed."""
+    global HOST, API
+    fallback = "alfspark"
+    if EXPLICIT_HOST or HOST == fallback:
+        return False
+    print(dim(f"{reason}; switching to {fallback}…"))
+    if not port_open(fallback):
+        print(dim(f"{fallback} is not answering; running spark on --wait…"))
+        r = subprocess.run(["spark", "on", "--wait"])
+        if r.returncode != 0:
+            err(f"Could not power on {bold(fallback)}.")
+    HOST = fallback
+    API = f"http://{HOST}:4533/rest"
+    return True
+
+
+def ensure_host():
+    """Try alfdroid first; if unreachable, switch to alfspark."""
+    if EXPLICIT_HOST:
+        return
+    if port_open(HOST):
+        return
+    switch_to_spark(f"{HOST}:4533 did not answer")
 
 USE_COLOR = sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
 
@@ -42,44 +84,58 @@ def err(msg): sys.exit(red("✗ ") + msg)
 
 
 COMMANDS = [
-    ("play", "[n|word]", "Shuffle the library (200 songs), or playlist <n|word>. Use --no-shuffle for order."),
-    ("list", "", "List playlists with numbers and track counts."),
+    ("play", "[n|word]", "Shuffle library (200) or playlist (--no-shuffle)."),
+    ("list", "", "List playlists with track counts."),
+    ("artists", "", "List artists with album counts."),
+    ("artist", "<n|word>", "Play artist tracks (shuffled; --no-shuffle)."),
+    ("albums", "[artist]", "List albums sorted by publication year."),
+    ("album", "<n|word>", "Play an album in track order (--shuffle)."),
     ("setup", "", "Save login to ~/.config/nd/credentials."),
-    ("help", "", "This help (-h, --help)."),
+    ("help", "", "Show this help (-h, --help)."),
 ]
 
 
 def usage():
     print("\n" + accent("nd") + dim(f" — Navidrome on {HOST}:4533, via mpv"))
     print("\n" + bold("Usage"))
-    print("  " + cyan("nd") + dim(" [command | word]"))
+    print("  " + cyan("nd") + dim(" [--host <server>] [command | word]"))
     print("\n" + bold("Commands"))
     width = max(len(n) for n, _, _ in COMMANDS) + 2
     slots = max(len(x) for _, x, _ in COMMANDS) + 2
     for name, slot, what in COMMANDS:
         print(f"  {cyan(name.ljust(width))}{dim(slot.ljust(slots))}{what}")
-    print("\n" + dim(f"$ND_HOST={HOST}  creds: ~/.config/nd/credentials") + "\n")
+    print("\n" + dim(f"host: {HOST}  (--host / $ND_HOST)  ~/.config/nd/credentials") + "\n")
+
+
+def creds_path(host=None):
+    h = host or HOST
+    per_host = os.path.expanduser(f"~/.config/nd/{h}")
+    if os.path.exists(per_host):
+        return per_host
+    return CREDS
 
 
 def setup():
-    host = input(f"Navidrome host [{HOST}]: ").strip() or HOST
+    host = HOST if EXPLICIT_HOST else (input(f"Navidrome host [{HOST}]: ").strip() or HOST)
     user = input("Navidrome user: ").strip()
     password = getpass.getpass("Navidrome password: ")
     if not user or not password:
         err("User and password are both required.")
-    os.makedirs(os.path.dirname(CREDS), exist_ok=True)
-    fd = os.open(CREDS, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    target = os.path.expanduser(f"~/.config/nd/{host}")
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         f.write(f"{user}\n{password}\n{host}\n")
-    ok(f"Saved credentials for {host} to {CREDS} (mode 600).")
+    ok(f"Saved credentials for {host} to {target} (mode 600).")
 
 
 def creds():
-    if not os.path.exists(CREDS):
-        err(f"No credentials yet. Run {cyan('nd setup')}.")
-    lines = open(CREDS).read().splitlines()
+    path = creds_path(HOST)
+    if not os.path.exists(path):
+        err(f"No credentials for {HOST}. Run {cyan(f'nd --host {HOST} setup')}.")
+    lines = open(path).read().splitlines()
     if len(lines) < 2 or not lines[0].strip() or not lines[1]:
-        err(f"Expected user on line 1 and password on line 2 of {CREDS}. Run {cyan('nd setup')}.")
+        err(f"Expected user on line 1 and password on line 2 of {path}.")
     return lines[0].strip(), lines[1]
 
 
@@ -109,6 +165,643 @@ def playlist_urls(songs):
     return "\n".join(lines) + "\n"
 
 
+HOSTS = ["alfdroid", "alfspark"]
+
+
+def call_host(host, path, timeout=10, **params):
+    user, password = creds_for(host)
+    api = f"http://{host}:4533/rest"
+    q = {"u": user, "p": password, "v": "1.16.1", "c": "nd", "f": "json"}
+    q.update(params)
+    url = f"{api}/{path}?" + urllib.parse.urlencode(q)
+    with urllib.request.urlopen(url, timeout=timeout) as r:
+        body = json.load(r)["subsonic-response"]
+    if body.get("status") != "ok":
+        raise RuntimeError(body.get("error", {}).get("message", "an error"))
+    return body
+
+
+def creds_for(host):
+    path = creds_path(host)
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"No credentials for {host}")
+    lines = open(path).read().splitlines()
+    if len(lines) < 2 or not lines[0].strip() or not lines[1]:
+        raise ValueError(f"Invalid credentials in {path}")
+    return lines[0].strip(), lines[1]
+
+
+def active_hosts():
+    return [HOST] if EXPLICIT_HOST else list(HOSTS)
+
+
+def is_complete_album(songs):
+    """True when every disc has contiguous track numbers starting at 1."""
+    if len(songs) < 2:
+        return False
+    discs = {}
+    for s in songs:
+        t = s.get("track")
+        if not isinstance(t, int) or t < 1:
+            return False
+        d = s.get("discNumber") or 1
+        discs.setdefault(d, set()).add(t)
+    return all(ts == set(range(1, len(ts) + 1)) for ts in discs.values())
+
+
+CACHE_PATH = os.path.expanduser("~/.cache/nd-completeness.json")
+ALBUMS_CACHE = os.path.expanduser("~/.cache/nd-albums.json")
+ALIASES_PATH = os.path.expanduser("~/.config/nd/aliases.toml")
+CACHE_TTL = 60
+
+
+def load_aliases():
+    try:
+        with open(ALIASES_PATH, "rb") as f:
+            data = tomllib.load(f)
+        return {k.lower(): str(v) for k, v in data.items()}
+    except (OSError, tomllib.TOMLDecodeError):
+        return {}
+
+
+def alias_for_album(album_name, aliases):
+    low = (album_name or "").lower()
+    for alias, target in aliases.items():
+        if target.lower() == low:
+            return alias
+    return ""
+
+
+def load_json_file(path, default):
+    try:
+        return json.load(open(path))
+    except (OSError, ValueError):
+        return default
+
+
+def save_json_file(path, data):
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        json.dump(data, open(tmp, "w"))
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def load_completeness_cache():
+    return load_json_file(CACHE_PATH, {})
+
+
+def save_completeness_cache(cache):
+    save_json_file(CACHE_PATH, cache)
+
+
+def refresh_albums_cache():
+    found = _fetch_merged_albums("")
+    save_json_file(ALBUMS_CACHE, found)
+    return found
+
+
+def maybe_bg_refresh():
+    try:
+        age = time.time() - os.path.getmtime(ALBUMS_CACHE)
+    except OSError:
+        return
+    if age > CACHE_TTL:
+        subprocess.Popen(
+            [sys.executable, os.path.abspath(__file__), "--refresh-cache"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+
+
+def _fetch_merged_albums(artist_word=""):
+    cache = load_completeness_cache()
+    cache_dirty = False
+    found = []
+    to_check = []
+
+    def fetch_host(h):
+        try:
+            if artist_word:
+                idx_list = call_host(h, "getArtists", timeout=3).get("artists", {}).get("index", [])
+                arts = [a for idx in idx_list for a in idx.get("artist", []) if artist_word.lower() in a.get("name", "").lower()]
+                raw = []
+                for a in arts:
+                    raw.extend(call_host(h, "getArtist", timeout=3, id=a["id"]).get("artist", {}).get("album", []))
+            else:
+                raw = call_host(h, "getAlbumList2", timeout=3, type="alphabeticalByName", size=500).get("albumList2", {}).get("album", [])
+            return h, raw
+        except (OSError, RuntimeError, FileNotFoundError, ValueError):
+            return h, []
+
+    hosts = active_hosts()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(hosts)) as pool:
+        results = list(pool.map(fetch_host, hosts))
+
+    for h, raw in results:
+        for a in raw:
+            cnt = a.get("songCount") or 0
+            if cnt <= 1:
+                continue
+            key = f"{h}:{a['id']}:{cnt}"
+            if key in cache:
+                if cache[key]:
+                    a["_host"] = h
+                    found.append(a)
+            else:
+                to_check.append((h, a, key))
+
+    def check(item):
+        h, a, key = item
+        try:
+            songs = call_host(h, "getAlbum", id=a["id"]).get("album", {}).get("song", [])
+        except (OSError, RuntimeError, FileNotFoundError, ValueError):
+            return key, None, None
+        ok_album = is_complete_album(songs)
+        if ok_album:
+            a["_host"] = h
+            return key, True, a
+        return key, False, None
+
+    if to_check:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(16, len(to_check))) as pool:
+            for key, ok_album, album in pool.map(check, to_check):
+                if ok_album is not None:
+                    cache[key] = ok_album
+                    cache_dirty = True
+                if album is not None:
+                    found.append(album)
+    if cache_dirty:
+        save_completeness_cache(cache)
+    return sorted(found, key=lambda a: (a.get("year") or 9999, a.get("name", "").lower()))
+
+
+def merged_albums(artist_word="", force_refresh=False):
+    if not EXPLICIT_HOST and not force_refresh and os.path.exists(ALBUMS_CACHE):
+        albums = load_json_file(ALBUMS_CACHE, [])
+        maybe_bg_refresh()
+    else:
+        albums = _fetch_merged_albums(artist_word)
+        if not EXPLICIT_HOST and not artist_word:
+            save_json_file(ALBUMS_CACHE, albums)
+    if artist_word:
+        if artist_word.isdigit():
+            artists = merged_artists(force_refresh=force_refresh)
+            idx = int(artist_word) - 1
+            if not 0 <= idx < len(artists):
+                err(f"No artist #{artist_word}. See {cyan('nd artists')}.")
+            q = artists[idx]["name"].lower()
+        else:
+            q = artist_word.lower()
+        albums = [a for a in albums if q in (a.get("artist") or "").lower()]
+    return albums
+
+
+def merged_artists(force_refresh=False):
+    counts = {}
+    hosts_of = {}
+    for al in merged_albums(force_refresh=force_refresh):
+        name = al.get("artist") or ""
+        if name:
+            counts[name] = counts.get(name, 0) + 1
+            hosts_of.setdefault(name, set()).add(al["_host"])
+    return [{"name": n, "albumCount": counts[n], "_hosts": sorted(hosts_of[n])}
+            for n in sorted(counts, key=str.lower)]
+
+
+def all_artists():
+    real_albums = sorted_albums()
+    counts = {}
+    for al in real_albums:
+        name = al.get("artist") or ""
+        if name:
+            counts[name] = counts.get(name, 0) + 1
+    indexes = call("getArtists").get("artists", {}).get("index", [])
+    artists = [a for idx in indexes for a in idx.get("artist", []) if a.get("name") in counts]
+    for a in artists:
+        a["albumCount"] = counts[a["name"]]
+    return sorted(artists, key=lambda a: a.get("name", "").lower())
+
+
+def match_one(items, word, label, name_key="name"):
+    if word.isdigit():
+        idx = int(word) - 1
+        if not 0 <= idx < len(items):
+            err(f"No {label} #{word}.")
+        return items[idx]
+    wanted = [x for x in items if word.lower() in x.get(name_key, "").lower()]
+    if not wanted:
+        err(f"No {label} matches {bold(word)}.")
+    if len(wanted) > 1:
+        err("More than one matches: " + ", ".join(x.get(name_key, "") for x in wanted))
+    return wanted[0]
+
+
+def sorted_albums(artist_word=""):
+    if artist_word:
+        artist = match_one(all_artists(), artist_word, "artist")
+        albums = call("getArtist", id=artist["id"]).get("artist", {}).get("album", [])
+    else:
+        albums = call("getAlbumList2", type="alphabeticalByName", size=500).get("albumList2", {}).get("album", [])
+    albums = [a for a in albums if (a.get("songCount") or 0) > 1]
+    return sorted(albums, key=lambda a: (a.get("year") or 9999, a.get("name", "").lower()))
+
+
+ART_CACHE_DIR = os.path.expanduser("~/.cache/nd-art")
+LYRICS_CACHE_DIR = os.path.expanduser("~/.cache/nd-lyrics")
+BPM_CACHE_DIR = os.path.expanduser("~/.cache/nd-bpm")
+LYRIC_LEAD = 0.0  # default lead in seconds; override live via ~/.config/nd/lyric-lead
+LYRIC_LEAD_FILE = os.path.expanduser("~/.config/nd/lyric-lead")
+
+
+def estimate_bpm_ffmpeg(host, song):
+    """Estimate track BPM using ffmpeg PCM + pure-Python energy autocorrelation."""
+    sid = song.get("id") or ""
+    if not sid:
+        return 0.0
+    if song.get("bpm") and song["bpm"] > 0:
+        return float(song["bpm"])
+    os.makedirs(BPM_CACHE_DIR, exist_ok=True)
+    path = os.path.join(BPM_CACHE_DIR, re.sub(r"[^\w.-]+", "_", sid) + ".txt")
+    if os.path.exists(path):
+        try:
+            return float(open(path).read().strip())
+        except (OSError, ValueError):
+            pass
+    try:
+        user, password = creds_for(host)
+        q = urllib.parse.urlencode({"u": user, "p": password, "v": "1.16.1", "c": "nd", "id": sid})
+        url = f"http://{host}:4533/rest/stream?{q}"
+        sr = 2000
+        hop = 20  # 10 ms frames
+        r = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", "20", "-t", "28",
+             "-i", url, "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
+            capture_output=True, timeout=15,
+        )
+        if r.returncode != 0 or len(r.stdout) < sr * 8 * 2:
+            return 0.0
+        pcm = array.array("h")
+        pcm.frombytes(r.stdout[:len(r.stdout) - (len(r.stdout) % 2)])
+        env = []
+        for i in range(0, len(pcm) - hop, hop):
+            s = sum(abs(x) for x in pcm[i:i + hop])
+            env.append(s)
+        # Onset flux (positive first difference)
+        flux = [max(0.0, env[i] - env[i - 1]) for i in range(1, len(env))]
+        fps = sr / hop  # 100 Hz
+        best_bpm, best_score = 0.0, -1.0
+        n = len(flux)
+        for bpm in range(70, 171):
+            lag = int(round(60.0 * fps / bpm))
+            if lag <= 0 or lag >= n:
+                continue
+            score = sum(flux[i] * flux[i - lag] for i in range(lag, n))
+            if score > best_score:
+                best_score = score
+                best_bpm = float(bpm)
+        if best_bpm > 0:
+            open(path, "w").write(f"{best_bpm:.1f}\n")
+        return best_bpm
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return 0.0
+
+
+def current_lyric_lead():
+    try:
+        return float(open(LYRIC_LEAD_FILE).read().strip())
+    except (OSError, ValueError):
+        return LYRIC_LEAD
+
+
+def fetch_cover_art(host, art_id):
+    if not art_id:
+        return ""
+    os.makedirs(ART_CACHE_DIR, exist_ok=True)
+    safe = re.sub(r"[^\w.-]+", "_", f"{host}-{art_id}")
+    path = os.path.join(ART_CACHE_DIR, f"{safe}.jpg")
+    if os.path.exists(path) and os.path.getsize(path) > 0:
+        return path
+    try:
+        user, password = creds_for(host)
+        q = urllib.parse.urlencode({"u": user, "p": password, "v": "1.16.1", "c": "nd", "id": art_id, "size": 600})
+        url = f"http://{host}:4533/rest/getCoverArt?{q}"
+        with urllib.request.urlopen(url, timeout=8) as r:
+            data = r.read()
+        if data:
+            open(path, "wb").write(data)
+            return path
+    except (OSError, ValueError):
+        pass
+    return ""
+
+
+def parse_lrc(text):
+    out = []
+    for line in text.splitlines():
+        tags = re.findall(r"\[(\d+):(\d+(?:\.\d+)?)\]", line)
+        lyric = re.sub(r"\[\d+:\d+(?:\.\d+)?\]", "", line).strip()
+        if not lyric:
+            continue
+        for m, s in tags:
+            out.append((int(m) * 60 + float(s), lyric))
+    out.sort(key=lambda x: x[0])
+    return out
+
+
+def fetch_synced_lyrics(song):
+    sid = song.get("id") or ""
+    if not sid:
+        return []
+    os.makedirs(LYRICS_CACHE_DIR, exist_ok=True)
+    path = os.path.join(LYRICS_CACHE_DIR, re.sub(r"[^\w.-]+", "_", sid) + ".lrc")
+    if os.path.exists(path):
+        try:
+            return parse_lrc(open(path).read())
+        except OSError:
+            return []
+    artist = song.get("artist") or ""
+    title = song.get("title") or ""
+    album = song.get("album") or ""
+    if not title or not artist:
+        return []
+    params = {"artist_name": artist, "track_name": title}
+    if album:
+        params["album_name"] = album
+    if song.get("duration"):
+        params["duration"] = int(song["duration"])
+    try:
+        url = "https://lrclib.net/api/get?" + urllib.parse.urlencode(params)
+        req = urllib.request.Request(url, headers={"User-Agent": "nd/1.0"})
+        with urllib.request.urlopen(req, timeout=6) as r:
+            data = json.load(r)
+        synced = data.get("syncedLyrics") or ""
+        if synced:
+            open(path, "w").write(synced)
+            return parse_lrc(synced)
+        open(path, "w").write("")
+    except (OSError, ValueError):
+        pass
+    return []
+
+
+def launch_mpv(songs, title, shuffle=True, album_artist="", start_track=1):
+    if not songs:
+        err(f"No songs in {bold(title)}.")
+    slug = re.sub(r"\W+", "_", title)
+    m3u = os.path.expanduser(f"~/.cache/nd-{slug}.m3u")
+    os.makedirs(os.path.dirname(m3u), exist_ok=True)
+    open(m3u, "w").write(playlist_urls(songs))
+    sock_path = f"/tmp/nd-mpv-{os.getpid()}.sock"
+    if os.path.exists(sock_path):
+        os.unlink(sock_path)
+    cmd = ["mpv", "--no-video", "--msg-level=all=error,statusline=status",
+           f"--input-ipc-server={sock_path}"]
+    if start_track > 1 and not shuffle:
+        cmd.append(f"--playlist-start={min(start_track, len(songs)) - 1}")
+    if shuffle:
+        cmd.append("--shuffle")
+    lua = os.path.expanduser("~/.config/mpv/nd.lua")
+    if os.path.exists(lua):
+        safe_title = title.replace(",", " ")
+        shuf = "yes" if shuffle else "no"
+        artists_in_q = {s.get("artist") or "" for s in songs if s.get("artist")}
+        album_artists = {s.get("albumArtist") or "" for s in songs if s.get("albumArtist")}
+        only_performer = ""
+        if album_artist:
+            only_artist = album_artist.replace(",", " ")
+            if len(artists_in_q) == 1:
+                perf = next(iter(artists_in_q)).replace(",", " ")
+                if perf and perf.lower() != only_artist.lower():
+                    only_performer = perf
+        elif len(artists_in_q) == 1:
+            only_artist = next(iter(artists_in_q)).replace(",", " ")
+        elif len(album_artists) == 1:
+            only_artist = next(iter(album_artists)).replace(",", " ")
+            if len(artists_in_q) == 1:
+                perf = next(iter(artists_in_q)).replace(",", " ")
+                if perf and perf.lower() != only_artist.lower():
+                    only_performer = perf
+        else:
+            bases = {re.split(r"\s+(?:feat\.?|ft\.?|&|,)\s+", a, flags=re.I)[0].strip() for a in artists_in_q}
+            only_artist = next(iter(bases)).replace(",", " ") if len(bases) == 1 else ""
+        cmd += [f"--script={lua}",
+                f"--script-opts=nd-playlist={safe_title},nd-artist={only_artist},nd-performer={only_performer},nd-host={HOST},nd-shuffle={shuf}"]
+    else:
+        print(f"{cyan('playing')} {len(songs)} songs from {bold(title)} ({dim(HOST)})")
+    cmd.append(m3u)
+
+    song_by_id = {s["id"]: s for s in songs if s.get("id")}
+    np_bin = shutil.which("nd-nowplaying") if sys.platform == "darwin" else None
+    np_proc = None
+    if np_bin:
+        try:
+            np_proc = subprocess.Popen([np_bin], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        except OSError:
+            np_proc = None
+
+    proc = subprocess.Popen(cmd)
+    ipc_lock = threading.Lock()
+    ipc_sock = [None]
+    state = {"song_id": None, "playing": True, "pos": 0.0, "lyrics": [], "lyric_times": [], "last_lyric": None, "beat": 1.0}
+
+    def send_mpv(command):
+        s = ipc_sock[0]
+        if not s:
+            return
+        try:
+            with ipc_lock:
+                s.sendall((json.dumps({"command": command}) + "\n").encode())
+        except OSError:
+            pass
+
+    def send_np(obj):
+        if not np_proc or not np_proc.stdin:
+            return
+        try:
+            np_proc.stdin.write(json.dumps(obj) + "\n")
+            np_proc.stdin.flush()
+        except OSError:
+            pass
+
+    def remote_reader():
+        if not np_proc or not np_proc.stdout:
+            return
+        for raw in np_proc.stdout:
+            word = raw.strip()
+            if word == "toggle":
+                send_mpv(["cycle", "pause"])
+            elif word == "play":
+                send_mpv(["set_property", "pause", False])
+            elif word == "pause":
+                send_mpv(["set_property", "pause", True])
+            elif word == "next":
+                send_mpv(["playlist-next"])
+            elif word == "prev":
+                send_mpv(["playlist-prev"])
+
+    def on_track(song):
+        sid = song.get("id")
+        state["song_id"] = sid
+        state["lyrics"] = []
+        state["lyric_times"] = []
+        state["last_lyric"] = None
+        send_mpv(["script-message", "nd-lyric", "", "", "0", "-1"])
+        send_np({
+            "cmd": "set",
+            "title": song.get("title") or "",
+            "artist": song.get("artist") or "",
+            "album": song.get("album") or "",
+            "duration": float(song.get("duration") or 0),
+            "position": float(state["pos"] or 0),
+            "playing": bool(state["playing"]),
+            "art": "",
+        })
+
+        def load_extras():
+            art = fetch_cover_art(HOST, song.get("coverArt") or "")
+            if art and state["song_id"] == sid:
+                send_np({
+                    "cmd": "set",
+                    "title": song.get("title") or "",
+                    "artist": song.get("artist") or "",
+                    "album": song.get("album") or "",
+                    "duration": float(song.get("duration") or 0),
+                    "position": float(state["pos"] or 0),
+                    "playing": bool(state["playing"]),
+                    "art": art,
+                })
+            lrc = fetch_synced_lyrics(song)
+            if lrc and state["song_id"] == sid:
+                state["lyrics"] = lrc
+                state["lyric_times"] = [t for t, _ in lrc]
+                if state["pos"] < lrc[0][0]:
+                    cur = lrc[0][1]
+                    nxt = lrc[1][1] if len(lrc) > 1 else ""
+                    dots = 0 if lrc[0][0] >= 3.0 else -1
+                    state["last_lyric"] = (-1, dots)
+                    send_mpv(["script-message", "nd-lyric", cur, nxt, "-1", str(dots)])
+            bpm = estimate_bpm_ffmpeg(HOST, song)
+            if bpm > 0 and state["song_id"] == sid:
+                state["beat"] = 60.0 / bpm
+
+        threading.Thread(target=load_extras, daemon=True).start()
+
+    def ipc_loop():
+        for _ in range(50):
+            if os.path.exists(sock_path):
+                break
+            if proc.poll() is not None:
+                return
+            time.sleep(0.05)
+        if not os.path.exists(sock_path):
+            return
+        try:
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.connect(sock_path)
+            ipc_sock[0] = s
+        except OSError:
+            return
+        for oid, prop in ((1, "path"), (2, "pause"), (3, "time-pos")):
+            send_mpv(["observe_property", oid, prop])
+        buf = b""
+        try:
+            while proc.poll() is None:
+                chunk = s.recv(4096)
+                if not chunk:
+                    break
+                buf += chunk
+                while b"\n" in buf:
+                    line, buf = buf.split(b"\n", 1)
+                    try:
+                        msg = json.loads(line.decode("utf-8", "ignore"))
+                    except ValueError:
+                        continue
+                    if msg.get("event") != "property-change":
+                        continue
+                    name = msg.get("name")
+                    val = msg.get("data")
+                    if name == "path" and isinstance(val, str):
+                        qs = urllib.parse.parse_qs(urllib.parse.urlparse(val).query)
+                        sid = (qs.get("id") or [""])[0]
+                        if sid in song_by_id and sid != state["song_id"]:
+                            on_track(song_by_id[sid])
+                    elif name == "pause" and isinstance(val, bool):
+                        state["playing"] = not val
+                        send_np({"cmd": "state", "playing": state["playing"], "position": state["pos"]})
+                    elif name == "time-pos" and isinstance(val, (int, float)):
+                        state["pos"] = float(val)
+                        times = state["lyric_times"]
+                        if times:
+                            lead = current_lyric_lead()
+                            eff_pos = state["pos"] - lead
+                            idx = bisect.bisect_right(times, eff_pos) - 1
+                            nxt_idx = idx + 1
+                            dots = -1
+                            if nxt_idx < len(times):
+                                prev_t = times[idx] if idx >= 0 else 0.0
+                                nxt_t = times[nxt_idx]
+                                gap = nxt_t - prev_t
+                                rem = nxt_t - eff_pos
+                                beat = state["beat"]
+                                step = 2.0 * beat  # matches the flashing dot's full on/off cycle
+                                window = 4.0 * step
+                                if (idx < 0 and gap >= 3.0 or gap >= 7.0) and rem > 0.0:
+                                    elapsed = eff_pos - prev_t
+                                    if rem <= window:
+                                        dots = min(4, max(1, int(5.0 - rem / step)))
+                                    elif idx < 0 or elapsed >= 4.0:
+                                        dots = 1 if (int(rem / beat) % 2) == 1 else 0
+                                    else:
+                                        dots = 0
+                            key = (idx, dots)
+                            if key != state["last_lyric"]:
+                                state["last_lyric"] = key
+                                if idx < 0:
+                                    cur = state["lyrics"][0][1] if state["lyrics"] else ""
+                                    nxt = state["lyrics"][1][1] if len(state["lyrics"]) > 1 else ""
+                                    send_mpv(["script-message", "nd-lyric", cur, nxt, "-1", str(dots)])
+                                else:
+                                    cur = state["lyrics"][idx][1]
+                                    nxt = state["lyrics"][nxt_idx][1] if nxt_idx < len(state["lyrics"]) else ""
+                                    send_mpv(["script-message", "nd-lyric", cur, nxt, str(idx), str(dots)])
+        except OSError:
+            pass
+        finally:
+            try:
+                s.close()
+            except OSError:
+                pass
+
+    if np_proc:
+        threading.Thread(target=remote_reader, daemon=True).start()
+    ipc_t = threading.Thread(target=ipc_loop, daemon=True)
+    ipc_t.start()
+    try:
+        rc = proc.wait()
+    except KeyboardInterrupt:
+        proc.terminate()
+        rc = proc.wait()
+    finally:
+        send_np({"cmd": "clear"})
+        if np_proc:
+            try:
+                np_proc.terminate()
+            except OSError:
+                pass
+        if os.path.exists(sock_path):
+            try:
+                os.unlink(sock_path)
+            except OSError:
+                pass
+        if sys.stdout.isatty():
+            sys.stdout.write("\033[r\033[2J\033[H")
+            sys.stdout.flush()
+    sys.exit(rc)
+
+
 def list_playlists():
     playlists = call("getPlaylists").get("playlists", {}).get("playlist", [])
     if not playlists:
@@ -119,60 +812,203 @@ def list_playlists():
         print(f"  {cyan(str(i).rjust(2))}  {p['name']}  {dim(count)}")
 
 
+def fit_row(prefix, body, suffix, width=80):
+    """Keep a printed row within width columns, truncating body if needed."""
+    avail = width - len(prefix) - len(suffix)
+    if avail < 4:
+        return body[:max(0, avail)]
+    return body if len(body) <= avail else body[:avail - 1] + "…"
+
+
+def list_artists(force_refresh=False):
+    artists = merged_artists(force_refresh=force_refresh)
+    if not artists:
+        print(dim("no album artists found on " + ", ".join(active_hosts())))
+        return
+    name_w = max(len(a["name"]) for a in artists)
+    for i, a in enumerate(artists, 1):
+        n = a.get("albumCount", 0)
+        word = "album" if n == 1 else "albums"
+        prefix_plain = f"  {str(i).rjust(2)}  "
+        count_plain = f"  {str(n).rjust(2)} {word:<6}"
+        where_plain = f"  [{', '.join(a['_hosts'])}]" if not EXPLICIT_HOST else ""
+        avail = 80 - len(prefix_plain) - len(count_plain) - len(where_plain)
+        w = min(name_w, max(4, avail))
+        body = a["name"].ljust(w) if len(a["name"]) <= w else a["name"][:w - 1] + "…"
+        print(f"  {cyan(str(i).rjust(2))}  {body}{dim(count_plain)}{dim(where_plain) if where_plain else ''}")
+
+
+def list_albums(artist_word="", force_refresh=False):
+    all_al = merged_albums(force_refresh=force_refresh)
+    global_idx = {(a["_host"], a["id"]): i for i, a in enumerate(all_al, 1)}
+    albums = merged_albums(artist_word, force_refresh=force_refresh) if artist_word else all_al
+    if not albums:
+        print(dim("no albums found on " + ", ".join(active_hosts())))
+        return
+    if artist_word:
+        names = sorted({a.get("artist", "") for a in albums if a.get("artist")})
+        if names:
+            print(f"  {bold(', '.join(names))}")
+    aliases = load_aliases()
+    labels = [alias_for_album(a.get("name"), aliases) or str(global_idx.get((a["_host"], a["id"]), i))
+              for i, a in enumerate(albums, 1)]
+    label_w = max((len(x) for x in labels), default=0)
+    for a, lbl in zip(albums, labels):
+        yr = str(a.get("year") or "----")
+        prefix_plain = f"  {lbl.ljust(label_w)}  {yr}  "
+        count_plain = f"  {str(a.get('songCount', 0)).rjust(3)}"
+        where_plain = f"  [{a['_host']}]" if not EXPLICIT_HOST else ""
+        who_plain = f" — {a.get('artist', '')}" if not artist_word and a.get("artist") else ""
+        avail = 80 - len(prefix_plain) - len(count_plain) - len(where_plain)
+        raw = a["name"] + who_plain
+        body = raw.ljust(avail) if len(raw) <= avail else raw[:avail - 1] + "…"
+        print(f"  {accent(lbl.ljust(label_w))}  {dim(yr)}  {body}{dim(count_plain)}{dim(where_plain) if where_plain else ''}")
+
+
+def split_track_arg(word):
+    """Split optional trailing track number, e.g. 'nut 3' -> ('nut', 3)."""
+    parts = word.rsplit(None, 1)
+    if len(parts) == 2 and parts[1].isdigit() and int(parts[1]) >= 1:
+        return parts[0], int(parts[1])
+    return word, 1
+
+
+def resolve_alias(query):
+    return load_aliases().get(query.lower(), query)
+
+
 def play(word="", shuffle=True):
+    global HOST, API
     if word:
+        query, start_track = split_track_arg(word)
+        query = resolve_alias(query)
         playlists = call("getPlaylists").get("playlists", {}).get("playlist", [])
-        if word.isdigit():
-            idx = int(word) - 1
-            if not 0 <= idx < len(playlists):
-                err(f"No playlist #{word}. See {cyan('nd list')}.")
-            wanted = [playlists[idx]]
-        else:
-            wanted = [p for p in playlists if word.lower() in p["name"].lower()]
-        if not wanted:
-            err(f"No playlist matches {bold(word)}. See {cyan('nd list')}.")
-        if len(wanted) > 1:
-            err("More than one matches: " + ", ".join(p["name"] for p in wanted))
-        songs = call("getPlaylist", id=wanted[0]["id"]).get("playlist", {}).get("entry", [])
-        title = wanted[0]["name"]
+        if any(query.lower() in p.get("name", "").lower() for p in playlists) or query.isdigit():
+            chosen = match_one(playlists, query, "playlist")
+            songs = call("getPlaylist", id=chosen["id"]).get("playlist", {}).get("entry", [])
+            title = chosen["name"]
+            launch_mpv(songs, title, shuffle=shuffle if start_track == 1 else False, start_track=start_track)
+            return
+        albums = merged_albums()
+        album_hits = [a for a in albums if query.lower() in a.get("name", "").lower()]
+        if len(album_hits) == 1:
+            al = album_hits[0]
+            HOST = al["_host"]
+            API = f"http://{HOST}:4533/rest"
+            songs = call_host(al["_host"], "getAlbum", id=al["id"]).get("album", {}).get("song", [])
+            yr = f" ({al['year']})" if al.get("year") else ""
+            launch_mpv(songs, f"{al['name']}{yr}", shuffle=False, album_artist=al.get("artist") or "", start_track=start_track)
+            return
+        if len(album_hits) > 1:
+            err("More than one album matches: " + ", ".join(a["name"] for a in album_hits))
+        if not EXPLICIT_HOST and not port_open("alfspark") and switch_to_spark(f"Nothing matches {query} on {HOST}"):
+            return play(word, shuffle=shuffle)
+        err(f"No playlist or album matches {bold(query)}.")
     else:
         songs = call("getRandomSongs", size=200).get("randomSongs", {}).get("song", [])
         title = "the whole library"
-    if not songs:
-        err(f"No songs in {bold(title)}.")
-    slug = re.sub(r"\W+", "_", title)
-    m3u = os.path.expanduser(f"~/.cache/nd-{slug}.m3u")
-    os.makedirs(os.path.dirname(m3u), exist_ok=True)
-    open(m3u, "w").write(playlist_urls(songs))
-    cmd = ["mpv", "--no-video", "--msg-level=all=error,statusline=status"]
-    if shuffle:
-        cmd.append("--shuffle")
-    lua = os.path.expanduser("~/.config/mpv/nd.lua")
-    if os.path.exists(lua):
-        safe_title = title.replace(",", " ")
-        shuf = "yes" if shuffle else "no"
-        cmd += [f"--script={lua}", f"--script-opts=nd-playlist={safe_title},nd-host={HOST},nd-shuffle={shuf}"]
-    else:
-        print(f"{cyan('playing')} {len(songs)} songs from {bold(title)} ({dim(HOST)})")
-    cmd.append(m3u)
-    os.execvp("mpv", cmd)
+        launch_mpv(songs, title, shuffle=shuffle)
+
+
+def play_artist(word, shuffle=True):
+    global HOST, API
+    if not word:
+        err(f"Give an artist number or name. See {cyan('nd artists')}.")
+    artists = merged_artists()
+    if not artists or (not word.isdigit() and not any(word.lower() in a["name"].lower() for a in artists)):
+        if not EXPLICIT_HOST and not port_open("alfspark"):
+            if switch_to_spark(f"No artist matches {word} on reachable servers"):
+                return play_artist(word, shuffle=shuffle)
+    artist = match_one(artists, word, "artist")
+    albums = merged_albums(artist["name"])
+    songs = []
+    for al in albums:
+        HOST = al["_host"]
+        API = f"http://{HOST}:4533/rest"
+        songs.extend(call_host(al["_host"], "getAlbum", id=al["id"]).get("album", {}).get("song", []))
+    launch_mpv(songs, artist["name"], shuffle=shuffle)
+
+
+def play_album(word, shuffle=False):
+    global HOST, API
+    if not word:
+        err(f"Give an album number or name. See {cyan('nd albums')}.")
+    query, start_track = split_track_arg(word)
+    query = resolve_alias(query)
+    albums = merged_albums()
+    if not albums or (not query.isdigit() and not any(query.lower() in a["name"].lower() for a in albums)):
+        if not EXPLICIT_HOST and not port_open("alfspark"):
+            if switch_to_spark(f"No album matches {query} on reachable servers"):
+                return play_album(word, shuffle=shuffle)
+    album = match_one(albums, query, "album")
+    HOST = album["_host"]
+    API = f"http://{HOST}:4533/rest"
+    songs = call_host(album["_host"], "getAlbum", id=album["id"]).get("album", {}).get("song", [])
+    yr = f" ({album['year']})" if album.get("year") else ""
+    launch_mpv(songs, f"{album['name']}{yr}", shuffle=shuffle, album_artist=album.get("artist") or "", start_track=start_track)
 
 
 def main(args):
-    if not args or "-h" in args or "--help" in args or args == ["help"]:
+    global HOST, API, EXPLICIT_HOST
+    rest = []
+    i = 0
+    shuffle_override = None
+    force_refresh = False
+    while i < len(args):
+        a = args[i]
+        if a in ("--host", "-H"):
+            if i + 1 >= len(args):
+                err(f"{bold(a)} needs a server name (e.g. alfdroid or alfspark).")
+            HOST = args[i + 1]
+            API = f"http://{HOST}:4533/rest"
+            EXPLICIT_HOST = True
+            i += 2
+        elif a.startswith("--host="):
+            HOST = a.split("=", 1)[1]
+            API = f"http://{HOST}:4533/rest"
+            EXPLICIT_HOST = True
+            i += 1
+        elif a == "--no-shuffle":
+            shuffle_override = False
+            i += 1
+        elif a == "--shuffle":
+            shuffle_override = True
+            i += 1
+        elif a == "--refresh":
+            force_refresh = True
+            i += 1
+        elif a == "--refresh-cache":
+            refresh_albums_cache()
+            return
+        else:
+            rest.append(a)
+            i += 1
+    if not rest or "-h" in rest or "--help" in rest or rest == ["help"]:
         usage()
         return
-    if args == ["setup"]:
+    if rest == ["setup"]:
         setup()
         return
-    if args in (["list"], ["--list"]):
+    ensure_host()
+    if rest in (["list"], ["--list"]):
         list_playlists()
         return
-    shuffle = "--no-shuffle" not in args
-    rest = [a for a in args if a != "--no-shuffle"]
-    if rest and rest[0].startswith("-"):
+    if rest == ["artists"]:
+        list_artists(force_refresh=force_refresh)
+        return
+    if rest[0] == "albums":
+        list_albums(" ".join(rest[1:]), force_refresh=force_refresh)
+        return
+    if rest[0] == "artist":
+        play_artist(" ".join(rest[1:]), shuffle=True if shuffle_override is None else shuffle_override)
+        return
+    if rest[0] == "album":
+        play_album(" ".join(rest[1:]), shuffle=False if shuffle_override is None else shuffle_override)
+        return
+    if rest[0].startswith("-"):
         err(f"{bold(rest[0])} is not an option of {cyan('nd')}. See {cyan('nd --help')}.")
-    if rest and rest[0] == "play":
+    shuffle = True if shuffle_override is None else shuffle_override
+    if rest[0] == "play":
         play(" ".join(rest[1:]), shuffle=shuffle)
         return
     play(" ".join(rest), shuffle=shuffle)

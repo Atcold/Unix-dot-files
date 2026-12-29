@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 r"""pane-send: type into the side pane of the caller's tmux window, only after checking what runs there.
 
-Usage: pane-send run 'command'          run a shell command at the pane's prompt
-       pane-send keys PROGRAM KEY...   send keys, only while PROGRAM is in front
-       pane-send show PROGRAM [cmd]    bring PROGRAM to the front, starting it with cmd if needed
-       pane-send pane                  print the side pane's id
+Usage: pane-send [-p ID] run 'command'          run a shell command at the pane's prompt
+       pane-send [-p ID] keys PROGRAM KEY...   send keys, only while PROGRAM is in front
+       pane-send [-p ID] show PROGRAM [cmd]    bring PROGRAM to the front, starting it with cmd if needed
+       pane-send pane                          print the side pane's id
 
 The side pane is the one tagged @claude-side in the caller's window. Without a tag:
 no other pane opens one (side by side on a wide window, stacked on a tall one), one
@@ -23,8 +23,22 @@ def tmux(*args):
     return subprocess.run(["tmux", *args], capture_output=True, text=True).stdout.strip()
 
 
+def window_panes(me):
+    rows = tmux("list-panes", "-t", me, "-F", "#{window_index}.#{pane_index} #{pane_id} #{pane_current_command}").splitlines()
+    parts = []
+    for row in rows:
+        f = row.split(None, 2)
+        if len(f) < 3:
+            continue
+        tag = " [@claude-side]" if tmux("show", "-pqv", "-t", f[1], TAG) else ""
+        parts.append(f"{f[0]} {f[1]} {f[2]}{tag}")
+    return ", ".join(parts)
+
+
 def die(msg):
-    sys.exit(f"pane-send: {msg}")
+    me = os.environ.get("TMUX_PANE")
+    extra = f"\nwindow panes: {window_panes(me)}" if me else ""
+    sys.exit(f"pane-send: {msg}{extra}")
 
 
 def side_pane():
@@ -128,7 +142,16 @@ def main():
     a = sys.argv[1:]
     if not a or a[0] in ("-h", "--help"):
         sys.exit(__doc__)
-    pane = side_pane()
+    pane = None
+    if a[0] in ("-p", "--pane"):
+        if len(a) < 2:
+            die("-p needs a pane id (e.g. %15)")
+        pane = a[1]
+        a = a[2:]
+        if not a:
+            sys.exit(__doc__)
+    if pane is None:
+        pane = side_pane()
     if a[0] == "pane":
         print(pane)
     elif a[0] == "show":
