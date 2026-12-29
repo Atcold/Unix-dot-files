@@ -16,7 +16,7 @@
 
 $RADIO_HOST names the droid (alfdroid).
 """
-import json, os, re, select, subprocess, sys, termios, time, tty, urllib.request
+import json, os, re, select, subprocess, sys, termios, time, tomllib, tty, urllib.request
 from pathlib import Path
 
 LOCAL = "com.termux" in os.environ.get("PREFIX", "")   # running on the droid itself
@@ -321,7 +321,7 @@ def deploy():
 
 # The help, laid out and coloured like spark's: name, arguments in grey, what it does
 COMMANDS = [("mpv", "[args]", "Play in the terminal (default; args go to mpv)."),
-            ("list", "", "List stations with key codes and slugs."),
+            ("list", "", "List stations with shortcuts and slugs."),
             ("status", "", "Show droid recording, relays, pieces, listeners."),
             ("watch", "", "Live status with event log below ([q] quits)."),
             ("log", "[-f]", "Event log (taps, pauses, stops); -f follows."),
@@ -350,11 +350,28 @@ def usage():
     print("\n" + c("$RADIO_HOST names the droid; it defaults to alfdroid.", "2") + "\n")
 
 
-def list_stations():
+ALIASES_PATH = Path.home() / ".config/radio/aliases.toml"
+
+
+def load_aliases():
+    try:
+        with open(ALIASES_PATH, "rb") as f:
+            return {k.lower(): str(v) for k, v in tomllib.load(f).items()}
+    except (OSError, tomllib.TOMLDecodeError):
+        return {}
+
+
+def alias_for_slug(slug, aliases):
+    for al, target in aliases.items():
+        if target == slug:
+            return al
+    return ""
+
+
+def station_rows():
     try:
         st = api("/api/status")
-        rows = [(code(i), s["slug"], s["name"], s.get("colour"))
-                for i, s in enumerate(st["stations"], 1)]
+        return [(s["slug"], s["name"], s.get("colour")) for s in st["stations"]]
     except OSError:
         m3u = Path.home() / ".config/mpv/radio.m3u"
         rows = []
@@ -365,14 +382,22 @@ def list_stations():
                     name = line.split(",", 1)[1].strip()
                 elif line and not line.startswith("#"):
                     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
-                    rows.append((code(len(rows) + 1), slug, name, None))
+                    rows.append((slug, name, None))
+        return rows
+
+
+def list_stations():
+    rows = station_rows()
     if not rows:
         say(f"{GREY}no stations found{R}")
         return
-    slug_w = max(len(sl) for _, sl, _, _ in rows)
-    for k, sl, name, col in rows:
+    aliases = load_aliases()
+    labels = [alias_for_slug(sl, aliases) or code(i) for i, (sl, _, _) in enumerate(rows, 1)]
+    lw = max(len(x) for x in labels)
+    for lbl, (sl, name, col) in zip(labels, rows):
+        alias_txt = rgb(col, lbl.ljust(lw)) if col else lbl.ljust(lw)
         label = rgb(col, name) if col else name
-        say(f"  {DIM}{k:>2}{R}  {GREY}{sl.ljust(slug_w)}{R}  {label}")
+        say(f"  {alias_txt}  {label}")
 
 
 def main(argv):
@@ -383,6 +408,14 @@ def main(argv):
         os.execvp("mpv", ["mpv", "--profile=radio", "--playlist=~~/radio.m3u", *rest])
     elif cmd == "list":
         list_stations()
+    elif not LOCAL and cmd in load_aliases():
+        target = load_aliases()[cmd]
+        rows = station_rows()
+        idx = next((i for i, (sl, _, _) in enumerate(rows) if sl == target), None)
+        if idx is None:
+            sys.exit(f"radio: alias '{cmd}' -> '{target}' not found")
+        os.execvp("mpv", ["mpv", "--profile=radio", "--playlist=~~/radio.m3u",
+                          f"--playlist-start={idx}", *rest])
     elif cmd == "status":
         try:
             say("\n".join(frame(names(), with_events=False)))

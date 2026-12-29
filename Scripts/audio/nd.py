@@ -416,6 +416,76 @@ WIDGET_APP = os.path.expanduser("~/Applications/NdWidget.app/Contents/MacOS/NdWi
 WIDGET_DATA_DIR = os.path.expanduser(
     "~/Library/Containers/com.atcold.NdWidget.Extension/Data/Library/Application Support"
 )
+LIDARR_URL = os.environ.get("LIDARR_URL", "http://alfspark:8686/api/v1")
+LIDARR_KEY_PATH = os.path.expanduser("~/.config/nd/lidarr-key")
+
+
+def grab_album_in_lidarr(song, notify):
+    """Add the song's artist (monitor=none) if missing and monitor this album in Lidarr."""
+    artist_name = (song.get("artist") or "").strip()
+    album_name = (song.get("album") or "").strip()
+    if not artist_name or not album_name:
+        notify("no artist/album metadata to grab")
+        return
+    if not os.path.exists(LIDARR_KEY_PATH):
+        notify("missing ~/.config/nd/lidarr-key")
+        return
+    key = open(LIDARR_KEY_PATH).read().strip()
+
+    def lcall(method, path, body=None):
+        req = urllib.request.Request(
+            LIDARR_URL + path,
+            method=method,
+            headers={"X-Api-Key": key, "Content-Type": "application/json"},
+            data=json.dumps(body).encode() if body is not None else None,
+        )
+        with urllib.request.urlopen(req, timeout=20) as r:
+            d = r.read()
+            return json.loads(d) if d else None
+
+    try:
+        notify(f"looking up {album_name}…")
+        artists = lcall("GET", "/artist") or []
+        alow = artist_name.lower()
+        target_artist = next((a for a in artists if (a.get("artistName") or "").lower() == alow), None)
+        if target_artist is None:
+            hits = lcall("GET", "/artist/lookup?term=" + urllib.parse.quote(artist_name)) or []
+            if not hits:
+                notify(f"artist not found: {artist_name}")
+                return
+            cand = hits[0]
+            cand.update({
+                "qualityProfileId": 1,
+                "metadataProfileId": 1,
+                "rootFolderPath": "/music",
+                "monitored": True,
+                "addOptions": {"monitor": "none", "searchForMissingAlbums": False},
+            })
+            target_artist = lcall("POST", "/artist", cand)
+            # Give Lidarr a few seconds to populate the artist's albums from MusicBrainz
+            albums = []
+            for _ in range(15):
+                time.sleep(1.5)
+                albums = lcall("GET", f"/album?artistId={target_artist['id']}") or []
+                if albums:
+                    break
+        else:
+            albums = lcall("GET", f"/album?artistId={target_artist['id']}") or []
+        glow = album_name.lower()
+        match = next((al for al in albums if (al.get("title") or "").lower() == glow), None)
+        if match is None:
+            match = next((al for al in albums if glow in (al.get("title") or "").lower() or (al.get("title") or "").lower() in glow), None)
+        if match is None:
+            notify(f"album not found in Lidarr: {album_name}")
+            return
+        if match.get("monitored"):
+            notify(f"already monitored: {match['title']}")
+            return
+        match["monitored"] = True
+        lcall("PUT", f"/album/{match['id']}", match)
+        notify(f"requested: {match['title']}")
+    except (OSError, ValueError, KeyError) as e:
+        notify(f"lidarr error: {e}")
 
 
 def update_widget(song, art_path="", playing=True, position=0.0):
@@ -747,7 +817,7 @@ def launch_mpv(songs, title, shuffle=True, album_artist="", start_track=1):
             ipc_sock[0] = s
         except OSError:
             return
-        for oid, prop in ((1, "path"), (2, "pause"), (3, "time-pos")):
+        for oid, prop in ((1, "path"), (2, "pause"), (3, "time-pos"), (4, "user-data/nd-grab")):
             send_mpv(["observe_property", oid, prop])
         buf = b""
         try:
@@ -777,6 +847,13 @@ def launch_mpv(songs, title, shuffle=True, album_artist="", start_track=1):
                         if state["song_id"] in song_by_id:
                             s_cur = song_by_id[state["song_id"]]
                             update_widget(s_cur, os.path.join(WIDGET_DATA_DIR, "cover.jpg"), playing=state["playing"], position=state["pos"])
+                    elif name == "user-data/nd-grab" and val:
+                        sid_cur = state["song_id"]
+                        if sid_cur in song_by_id:
+                            s_cur = song_by_id[sid_cur]
+                            def _notify(msg):
+                                send_mpv(["script-message", "nd-notice", msg])
+                            threading.Thread(target=grab_album_in_lidarr, args=(s_cur, _notify), daemon=True).start()
                     elif name == "time-pos" and isinstance(val, (int, float)):
                         state["pos"] = float(val)
                         times = state["lyric_times"]

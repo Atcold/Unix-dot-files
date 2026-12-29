@@ -347,6 +347,7 @@ end
 -- jumps, c or Esc just leaves. menu holds the open menu's rows, its background
 -- processes and its deadline timer.
 local modal, menu = false, nil
+local menu_buf = ""
 
 local function close_menu()
   if not menu then return end
@@ -355,29 +356,65 @@ local function close_menu()
   menu = nil
 end
 
+local draw
+
+local function digit_keys(enable)
+  for d = 0, 9 do
+    local name = "menu-digit-" .. d
+    if enable then
+      mp.add_forced_key_binding(tostring(d), name, function()
+        if not modal or not menu then return end
+        local n = #menu.names
+        menu_buf = menu_buf .. tostring(d)
+        local target = tonumber(menu_buf)
+        if not target or target < 1 or target > n then
+          menu_buf = tostring(d)
+          target = tonumber(menu_buf)
+        end
+        if target and target >= 1 and target <= n then
+          menu.pos = target
+        end
+        draw()
+      end)
+    else
+      mp.remove_key_binding(name)
+    end
+  end
+end
+
 local function modal_off()
   if not modal then return end
   modal = false
+  menu_buf = ""
+  digit_keys(false)
   close_menu()
   io.write("\27[?1049l")
   io.flush()
 end
 
-local function jump(i)
-  if i <= mp.get_property_number("playlist-count", 0) then
-    modal_off()
-    mp.set_property("playlist-pos", i - 1)
-  end
+local function move_menu(delta)
+  if not modal or not menu then return end
+  menu_buf = ""
+  local n = #menu.names
+  menu.pos = ((menu.pos - 1 + delta) % n) + 1
+  draw()
+end
+
+local function play_selected()
+  if not modal or not menu then return end
+  local target = menu.pos - 1
+  modal_off()
+  mp.set_property("playlist-pos", target)
 end
 
 -- Redraws the whole menu from the top of the alternate screen.
-local function draw()
+draw = function()
   if not modal or not menu then return end
   local cols = columns()
   local out = { "\27[H" }
   for i, name in ipairs(menu.names) do
-    local code = string.format("%3s", code_for(i) or "")
-    local head = (i == menu.pos and "►" or " ") .. " " .. code .. "  "
+    local num = string.format("%2d", i)
+    local head = (i == menu.pos and "►" or " ") .. " " .. num .. "  "
     local room = cols - width(head)
     local shown_name = fit(name, room)
     local title, plain = menu.titles[i], ""
@@ -387,13 +424,15 @@ local function draw()
     else plain = fit(title, room) end
     if room < width(plain) then plain = "" end
     local line = (i == menu.pos and rgb("b3de69", "►") or " ") .. " " ..
-                 rgb(COLOURS[(i - 1) % #COLOURS + 1], code .. "  " .. shown_name)
+                 rgb(COLOURS[(i - 1) % #COLOURS + 1], num .. "  " .. shown_name)
     if plain ~= "" then
       line = line .. dim("   ") .. ((title == nil or title == "") and dim(plain) or plain)
     end
     out[#out + 1] = line .. "\27[K\n"
   end
-  out[#out + 1] = dim(fit("press a code to jump there · c or Esc close", cols)) .. "\27[K\n\27[J"
+  local hint = menu_buf ~= "" and ("jump " .. menu_buf .. " · Enter play · c or Esc close")
+               or "↑/↓ j/k or # jump · Enter play · c or Esc close"
+  out[#out + 1] = dim(fit(hint, cols)) .. "\27[K\n\27[J"
   io.write(table.concat(out))
   io.flush()
 end
@@ -402,9 +441,11 @@ local function channels()
   local n = mp.get_property_number("playlist-count", 0)
   if n == 0 then return end
   modal = true
+  menu_buf = ""
   local this = { names = {}, titles = {}, calls = {}, pos = mp.get_property_number("playlist-pos-1", 1) }
   menu = this
   for i = 1, n do this.names[i] = mp.get_property("playlist/" .. (i - 1) .. "/title") or "?" end
+  digit_keys(true)
   io.write("\27[?1049h\27[2J")
   draw()
   for i, name in ipairs(this.names) do
@@ -440,13 +481,11 @@ mp.add_key_binding("c", "channels", function()
   if modal then modal_off() else channels() end
 end)
 mp.add_key_binding("ESC", "close-menu", modal_off)
-
-for i = 1, 8 do
-  mp.add_key_binding(tostring(i), "station-" .. i, function() jump(i) end)
-end
-for k, key in ipairs(LETTERS) do
-  mp.add_key_binding(key, "station-" .. (8 + k), function() jump(8 + k) end)
-end
+mp.add_key_binding("j", "menu-down", function() move_menu(1) end)
+mp.add_key_binding("k", "menu-up", function() move_menu(-1) end)
+mp.add_key_binding("DOWN", "menu-down-arrow", function() move_menu(1) end)
+mp.add_key_binding("UP", "menu-up-arrow", function() move_menu(-1) end)
+mp.add_key_binding("ENTER", "menu-play", play_selected)
 
 -- <  > keep mpv's wrapping playlist behaviour but also close the menu. The keys'
 -- live-stream uses (seek) are pointless, so taking them over costs nothing.

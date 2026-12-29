@@ -50,6 +50,7 @@ local cur_count, cur_mode = 0, "in order"
 local history = {}
 local show_lyrics = false
 local modal = false
+local info_modal = false
 local menu_pos = 1
 local menu_buf = ""
 
@@ -82,7 +83,7 @@ local function draw_all()
   local meta = string.format("%d tracks · %s · %s", cur_count, cur_mode, o.host)
   local sub = o.performer ~= "" and (o.performer .. "  " .. dim(meta)) or dim(meta)
   out[#out + 1] = clip(sub, cols) .. "\27[K\n"
-  out[#out + 1] = clip(dim("←→ seek · <> skip · 9/0 vol · t tracks · y lyrics · [] sync · q quit"), cols) .. "\27[K\n"
+  out[#out + 1] = clip(dim("←→ seek · <> skip · 9/0 vol · t list · i info · y lyrics · [] sync · q quit"), cols) .. "\27[K\n"
   out[#out + 1] = clip(dim(string.rep("─", math.min(cols, 68))), cols) .. "\27[K\n"
 
   -- Rows 5 .. (h-4 when lyrics on, else h-1): scrolling track history
@@ -131,6 +132,8 @@ end
 local cur_lead = read_lead()
 local last_sec = -1
 local last_filled = -1
+local cur_notice = ""
+local notice_timer = nil
 
 local function bar_width()
   local lead_txt = cur_lead ~= 0.0 and string.format("  ·  lead %+.2fs", cur_lead) or ""
@@ -158,12 +161,27 @@ end
 
 local function set_status()
   local lead_txt = cur_lead ~= 0.0 and string.format("  ·  lead %+.2fs", cur_lead) or ""
+  local note_txt = cur_notice ~= "" and ("  ·  " .. cur_notice) or ""
   local w = bar_width()
   last_filled = filled_count(w)
   local bar = progress_bar(w)
   mp.set_property("term-status-msg",
-    "\27[2m♪ ${?pause==yes:\27[38;2;253;180;98mpaused\27[0m  \27[2m}${time-pos}" .. bar .. "\27[2m  -${time-remaining}  ·  vol ${volume}%" .. lead_txt .. "\27[0m")
+    "\27[2m♪ ${?pause==yes:\27[38;2;253;180;98mpaused\27[0m  \27[2m}${time-pos}" .. bar .. "\27[2m  -${time-remaining}  ·  vol ${volume}%" .. lead_txt .. note_txt .. "\27[0m")
 end
+
+mp.register_script_message("nd-notice", function(msg)
+  cur_notice = msg or ""
+  if notice_timer then notice_timer:kill() end
+  notice_timer = mp.add_timeout(5, function()
+    cur_notice = ""
+    set_status()
+  end)
+  set_status()
+end)
+
+mp.add_key_binding("g", "grab-album", function()
+  mp.set_property("user-data/nd-grab", tostring(os.time()))
+end)
 
 mp.observe_property("time-pos", "number", function(_, val)
   local sec = val and math.floor(val) or -1
@@ -254,21 +272,70 @@ mp.add_forced_key_binding("9", "vol-down", function() step_volume(-5) end, { rep
 mp.add_forced_key_binding("0", "vol-up", function() step_volume(5) end, { repeatable = true })
 
 local function modal_off()
-  if not modal then return end
+  if not modal and not info_modal then return end
   modal = false
+  info_modal = false
   menu_buf = ""
   digit_keys(false)
-mp.add_forced_key_binding("m", "noop-mute", function() end)
-local function step_volume(delta)
-  local v = math.max(0, math.min(130, (mp.get_property_number("volume", 100) or 100) + delta))
-  mp.set_property_number("volume", v)
-  set_status()
-end
-mp.add_forced_key_binding("9", "vol-down", function() step_volume(-5) end, { repeatable = true })
-mp.add_forced_key_binding("0", "vol-up", function() step_volume(5) end, { repeatable = true })
-  io.write("\27[?1049l")
+  mp.add_forced_key_binding("m", "noop-mute", function() end)
+  mp.add_forced_key_binding("9", "vol-down", function() step_volume(-5) end, { repeatable = true })
+  mp.add_forced_key_binding("0", "vol-up", function() step_volume(5) end, { repeatable = true })
+  io.write("\27[2J\27[H")
   io.flush()
   draw_all()
+  set_status()
+end
+
+local function draw_info()
+  if not info_modal then return end
+  local cols = columns()
+  local function tag(k)
+    return mp.get_property("metadata/by-key/" .. k)
+           or mp.get_property("metadata/by-key/" .. k:upper())
+           or mp.get_property("metadata/by-key/" .. k:lower())
+           or ""
+  end
+  local sr = mp.get_property_number("audio-params/samplerate")
+  local br = mp.get_property_number("audio-bitrate")
+  local rows = {
+    { "Title", tag("title") ~= "" and tag("title") or mp.get_property("media-title", "?") },
+    { "Artist", tag("artist") },
+    { "Album Artist", tag("album_artist") ~= "" and tag("album_artist") or o.artist },
+    { "Album", tag("album") },
+    { "Year", tag("date") ~= "" and tag("date") or tag("year") },
+    { "Track", tag("track") },
+    { "Genre", tag("genre") },
+    { "Composer", tag("composer") },
+    { "Duration", fmt_time(mp.get_property_number("duration")) },
+    { "Codec", mp.get_property("audio-codec-name", "") },
+    { "Rate", sr and (tostring(sr) .. " Hz") or "" },
+    { "Bitrate", br and (string.format("%d kbps", math.floor(br / 1000))) or "" },
+    { "Source", o.playlist .. " (" .. o.host .. ")" },
+  }
+  local out = { "\27[H\27[2J" }
+  out[#out + 1] = clip(rgb("bebada", "Track info", true), cols) .. "\27[K\n"
+  out[#out + 1] = clip(dim(string.rep("─", math.min(cols, 68))), cols) .. "\27[K\n"
+  for _, r in ipairs(rows) do
+    if r[2] and r[2] ~= "" then
+      out[#out + 1] = clip(dim(string.format("%-14s", r[1])) .. r[2], cols) .. "\27[K\n"
+    end
+  end
+  out[#out + 1] = "\27[K\n" .. clip(dim("g get album · i or Esc close"), cols) .. "\27[K\n\27[J" .. string.format("\27[%d;1H", height())
+  io.write(table.concat(out))
+  io.flush()
+end
+
+local function toggle_info()
+  if info_modal then
+    modal_off()
+    return
+  end
+  if modal then
+    modal_off()
+  end
+  info_modal = true
+  set_status()
+  draw_info()
 end
 
 draw_menu = function()
@@ -295,7 +362,7 @@ draw_menu = function()
   end
   local hint = menu_buf ~= "" and ("jump " .. menu_buf .. " · Enter play · t or Esc close")
                or "↑/↓ j/k or # jump · Enter play · t or Esc close"
-  out[#out + 1] = clip(dim(hint), cols) .. "\27[K\n\27[J"
+  out[#out + 1] = clip(dim(hint), cols) .. "\27[K\n\27[J" .. string.format("\27[%d;1H", height())
   io.write(table.concat(out))
   io.flush()
 end
@@ -311,6 +378,7 @@ local function toggle_menu()
   menu_buf = ""
   menu_pos = mp.get_property_number("playlist-pos-1", 1)
   digit_keys(true)
+  set_status()
   io.write("\27[?1049h\27[2J")
   draw_menu()
 end
@@ -331,6 +399,7 @@ local function play_selected()
 end
 
 mp.add_key_binding("t", "tracks", toggle_menu)
+mp.add_key_binding("i", "track-info", toggle_info)
 mp.add_key_binding("ESC", "close-menu", modal_off)
 mp.add_key_binding("j", "menu-down", function() move_menu(1) end)
 mp.add_key_binding("k", "menu-up", function() move_menu(-1) end)
