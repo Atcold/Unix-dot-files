@@ -104,7 +104,12 @@ def usage():
     slots = max(len(x) for _, x, _ in COMMANDS) + 2
     for name, slot, what in COMMANDS:
         print(f"  {cyan(name.ljust(width))}{dim(slot.ljust(slots))}{what}")
-    print("\n" + dim(f"host: {HOST}  (--host / $ND_HOST)  ~/.config/nd/credentials") + "\n")
+    print("\n" + bold("Options"))
+    opt_w = width + slots
+    print(f"  {cyan('--host <name>'.ljust(opt_w))}Target server (alfdroid or alfspark).")
+    print(f"  {cyan('--refresh'.ljust(opt_w))}Refresh the local albums cache.")
+    print(f"  {cyan('--no-shuffle'.ljust(opt_w))}Keep playlist order (--shuffle reverses).")
+    print("\n" + dim(f"host: {HOST}  ~/.config/nd/credentials  aliases.toml") + "\n")
 
 
 def creds_path(host=None):
