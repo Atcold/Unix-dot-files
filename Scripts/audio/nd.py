@@ -478,6 +478,9 @@ def grab_album_in_lidarr(song, notify):
         if match is None:
             notify(f"album not found in Lidarr: {album_name}")
             return
+        if not target_artist.get("monitored"):
+            target_artist["monitored"] = True
+            target_artist = lcall("PUT", f"/artist/{target_artist['id']}", target_artist)
         if match.get("monitored"):
             notify(f"already monitored: {match['title']}")
             return
