@@ -85,6 +85,16 @@ func handle(_ line: String) {
 
 configureRemoteCommands()
 
+DistributedNotificationCenter.default().addObserver(
+    forName: Notification.Name("com.atcold.nd.control"),
+    object: nil,
+    queue: .main
+) { note in
+    if let cmd = note.object as? String, ["prev", "toggle", "next", "play", "pause"].contains(cmd) {
+        emit(cmd)
+    }
+}
+
 DispatchQueue.global(qos: .userInitiated).async {
     while let line = readLine() {
         DispatchQueue.main.async { handle(line) }

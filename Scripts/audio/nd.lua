@@ -129,12 +129,50 @@ local function read_lead()
 end
 
 local cur_lead = read_lead()
+local last_sec = -1
+local last_filled = -1
+
+local function bar_width()
+  local lead_txt = cur_lead ~= 0.0 and string.format("  ·  lead %+.2fs", cur_lead) or ""
+  local paused = mp.get_property_bool("pause", false)
+  local prefix_w = 2 + (paused and 8 or 0) + 8
+  local suffix_w = 2 + 9 + 13 + #lead_txt
+  local target_w = math.min(columns(), 68)
+  return math.max(8, target_w - prefix_w - suffix_w - 2)
+end
+
+local function filled_count(width)
+  local pos = mp.get_property_number("time-pos", 0) or 0
+  local dur = mp.get_property_number("duration", 0) or 0
+  if dur <= 0 then return 0 end
+  return math.floor(math.max(0, math.min(1, pos / dur)) * width + 0.5)
+end
+
+local function progress_bar(width)
+  local dur = mp.get_property_number("duration", 0) or 0
+  if dur <= 0 then return "" end
+  local filled = filled_count(width)
+  local bar = "\27[0m" .. rgb("ffffff", string.rep("─", filled), false) .. dim(string.rep("─", width - filled))
+  return "  " .. bar
+end
 
 local function set_status()
   local lead_txt = cur_lead ~= 0.0 and string.format("  ·  lead %+.2fs", cur_lead) or ""
+  local w = bar_width()
+  last_filled = filled_count(w)
+  local bar = progress_bar(w)
   mp.set_property("term-status-msg",
-    "\27[2m♪ ${?pause==yes:\27[38;2;253;180;98mpaused\27[0m  \27[2m}${time-pos}  -${time-remaining}  ·  vol ${volume}%" .. lead_txt .. "\27[0m")
+    "\27[2m♪ ${?pause==yes:\27[38;2;253;180;98mpaused\27[0m  \27[2m}${time-pos}" .. bar .. "\27[2m  -${time-remaining}  ·  vol ${volume}%" .. lead_txt .. "\27[0m")
 end
+
+mp.observe_property("time-pos", "number", function(_, val)
+  local sec = val and math.floor(val) or -1
+  local filled = filled_count(bar_width())
+  if sec ~= last_sec or filled ~= last_filled then
+    last_sec = sec
+    set_status()
+  end
+end)
 
 mp.register_script_message("nd-lyric", function(cur, nxt, idx, dots)
   local new_idx = tonumber(idx) or 0
@@ -207,6 +245,13 @@ end
 
 digit_keys(false)
 mp.add_forced_key_binding("m", "noop-mute", function() end)
+local function step_volume(delta)
+  local v = math.max(0, math.min(130, (mp.get_property_number("volume", 100) or 100) + delta))
+  mp.set_property_number("volume", v)
+  set_status()
+end
+mp.add_forced_key_binding("9", "vol-down", function() step_volume(-5) end, { repeatable = true })
+mp.add_forced_key_binding("0", "vol-up", function() step_volume(5) end, { repeatable = true })
 
 local function modal_off()
   if not modal then return end
@@ -214,6 +259,13 @@ local function modal_off()
   menu_buf = ""
   digit_keys(false)
 mp.add_forced_key_binding("m", "noop-mute", function() end)
+local function step_volume(delta)
+  local v = math.max(0, math.min(130, (mp.get_property_number("volume", 100) or 100) + delta))
+  mp.set_property_number("volume", v)
+  set_status()
+end
+mp.add_forced_key_binding("9", "vol-down", function() step_volume(-5) end, { repeatable = true })
+mp.add_forced_key_binding("0", "vol-up", function() step_volume(5) end, { repeatable = true })
   io.write("\27[?1049l")
   io.flush()
   draw_all()
@@ -334,7 +386,7 @@ mp.register_event("file-loaded", function()
 
   if not header_done then
     header_done = true
-    io.write("\27[2J\27[H")
+    io.write("\27[?1049h\27[2J\27[H")
     io.flush()
   end
 
@@ -361,6 +413,14 @@ mp.observe_property("term-size/h", "number", function()
   end
 end)
 
+mp.register_event("start-file", function()
+  if header_done and not modal then
+    draw_all()
+  end
+end)
+
 mp.register_event("shutdown", function()
   modal_off()
+  io.write("\27[?1049l")
+  io.flush()
 end)

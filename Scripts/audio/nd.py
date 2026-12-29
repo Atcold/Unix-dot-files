@@ -412,6 +412,45 @@ def sorted_albums(artist_word=""):
 ART_CACHE_DIR = os.path.expanduser("~/.cache/nd-art")
 LYRICS_CACHE_DIR = os.path.expanduser("~/.cache/nd-lyrics")
 BPM_CACHE_DIR = os.path.expanduser("~/.cache/nd-bpm")
+WIDGET_APP = os.path.expanduser("~/Applications/NdWidget.app/Contents/MacOS/NdWidget")
+WIDGET_DATA_DIR = os.path.expanduser(
+    "~/Library/Containers/com.atcold.NdWidget.Extension/Data/Library/Application Support"
+)
+
+
+def update_widget(song, art_path="", playing=True, position=0.0):
+    """Update the macOS Notification Center widget container and reload its timeline."""
+    if sys.platform != "darwin" or not os.path.exists(WIDGET_APP):
+        return
+    try:
+        os.makedirs(WIDGET_DATA_DIR, exist_ok=True)
+        dest_cover = os.path.join(WIDGET_DATA_DIR, "cover.jpg")
+        if art_path and os.path.exists(art_path) and os.path.abspath(art_path) != os.path.abspath(dest_cover):
+            shutil.copyfile(art_path, dest_cover)
+        elif os.path.exists(dest_cover) and not art_path:
+            os.unlink(dest_cover)
+        info = {
+            "title": song.get("title") or "",
+            "artist": song.get("artist") or "",
+            "album": song.get("album") or "",
+            "coverPath": dest_cover if os.path.exists(dest_cover) else "",
+            "playing": bool(playing),
+            "duration": float(song.get("duration") or 0),
+            "position": float(position or 0),
+            "updatedAt": time.time(),
+        }
+        tmp = os.path.join(WIDGET_DATA_DIR, "nd-nowplaying.json.tmp")
+        final = os.path.join(WIDGET_DATA_DIR, "nd-nowplaying.json")
+        with open(tmp, "w") as f:
+            json.dump(info, f)
+        os.replace(tmp, final)
+        subprocess.Popen(
+            [WIDGET_APP, "--reload"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError:
+        pass
 LYRIC_LEAD = 0.0  # default lead in seconds; override live via ~/.config/nd/lyric-lead
 LYRIC_LEAD_FILE = os.path.expanduser("~/.config/nd/lyric-lead")
 
@@ -557,7 +596,7 @@ def launch_mpv(songs, title, shuffle=True, album_artist="", start_track=1):
     sock_path = f"/tmp/nd-mpv-{os.getpid()}.sock"
     if os.path.exists(sock_path):
         os.unlink(sock_path)
-    cmd = ["mpv", "--no-video", "--msg-level=all=error,statusline=status",
+    cmd = ["mpv", "--no-video", "--msg-level=all=no,statusline=status",
            f"--input-ipc-server={sock_path}"]
     if sys.platform == "darwin" and shutil.which("nd-nowplaying"):
         cmd += ["--no-media-controls", "--no-input-media-keys"]
@@ -664,6 +703,8 @@ def launch_mpv(songs, title, shuffle=True, album_artist="", start_track=1):
 
         def load_extras():
             art = fetch_cover_art(HOST, song.get("coverArt") or "")
+            if state["song_id"] == sid:
+                update_widget(song, art, playing=state["playing"], position=state["pos"])
             if art and state["song_id"] == sid:
                 send_np({
                     "cmd": "set",
@@ -733,6 +774,9 @@ def launch_mpv(songs, title, shuffle=True, album_artist="", start_track=1):
                     elif name == "pause" and isinstance(val, bool):
                         state["playing"] = not val
                         send_np({"cmd": "state", "playing": state["playing"], "position": state["pos"]})
+                        if state["song_id"] in song_by_id:
+                            s_cur = song_by_id[state["song_id"]]
+                            update_widget(s_cur, os.path.join(WIDGET_DATA_DIR, "cover.jpg"), playing=state["playing"], position=state["pos"])
                     elif name == "time-pos" and isinstance(val, (int, float)):
                         state["pos"] = float(val)
                         times = state["lyric_times"]
@@ -777,8 +821,27 @@ def launch_mpv(songs, title, shuffle=True, album_artist="", start_track=1):
             except OSError:
                 pass
 
+    def widget_cmd_reader():
+        cmd_path = os.path.join(WIDGET_DATA_DIR, "nd-cmd")
+        while proc.poll() is None:
+            if os.path.exists(cmd_path):
+                try:
+                    word = open(cmd_path).read().strip()
+                    os.unlink(cmd_path)
+                except OSError:
+                    word = ""
+                if word == "toggle":
+                    send_mpv(["cycle", "pause"])
+                elif word == "next":
+                    send_mpv(["playlist-next"])
+                elif word == "prev":
+                    send_mpv(["playlist-prev"])
+            time.sleep(0.15)
+
     if np_proc:
         threading.Thread(target=remote_reader, daemon=True).start()
+    if sys.platform == "darwin" and os.path.exists(WIDGET_APP):
+        threading.Thread(target=widget_cmd_reader, daemon=True).start()
     ipc_t = threading.Thread(target=ipc_loop, daemon=True)
     ipc_t.start()
     try:
