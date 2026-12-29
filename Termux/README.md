@@ -24,7 +24,7 @@ The installer sets up:
 - **sshd** (`boot/start-sshd`, port 8022): SSH, the wake lock, and a nudge to Tailscale after boot.
 - **home** (`boot/home`, port 8000): the homepage and its status page, in `home/`.
 - **radio** and **icecast** (`boot/radio`, ports 8080 and 8001): the radio, in `Scripts/radio/`.
-- **droid-serve** (`boot/radio`): a second Tailscale that publishes the pages through Funnel.
+- **droid-serve** (`boot/radio`): a second Tailscale, built in Termux, that publishes the pages through Funnel, which the Android Tailscale app lacks.
 - **cucina** (`boot/cucina`, port 8082): the recipes, in `Scripts/cucina/`.
 - **gchat** (`boot/gchat`, port 8090): Google Chat for Muse, in `gchat/`.
 - **alfbot** (`boot/alfbot`, port 8765): the tunnel to `AlfBOT` on `linserv1`, copied from the `alfbot` repository.
