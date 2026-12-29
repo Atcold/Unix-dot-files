@@ -20,7 +20,7 @@ setsid -f python3 ~/.settings/Scripts/dizionario/dizionario.py
 
 - **`~/.cache/dizionario/`**: entries, icons, `index.json` with the lemma list, and the answers from Treccani, Hoepli, and Garzanti, each fetched once
 - **`~/.local/share/dizionario/history.json`**: the words typed into the search box and found
-- **`~/.local/share/dizionario/requests.log`**: requests, written through `Scripts/weblog.py`
+- **`~/.local/share/dizionario/requests.log`**: requests, written through `Libs/weblog.py`
 
 ## On the internet
 

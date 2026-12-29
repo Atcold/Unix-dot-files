@@ -13,7 +13,7 @@ from pathlib import Path
 
 import status
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Libs"))
 import weblog  # noqa: E402
 
 PORT = 8000

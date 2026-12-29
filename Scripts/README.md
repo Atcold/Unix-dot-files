@@ -1,6 +1,6 @@
 # Scripts
 
-Each tool has its own folder with its README. `weblog.py` is the request log that the droid's web servers share.
+Each tool has its own folder with its README. Modules that several tools share are in `Libs/`.
 
 - **[audio/](audio/README.md)**: the music library's tools: recording Spotify from BlackHole, listening while recording, fetching songs through slskd, and browsing Navidrome.
 - **[besagent-watch/](besagent-watch/README.md)**: a launch daemon that restarts BigFix's agent when its memory passes 200 MB.

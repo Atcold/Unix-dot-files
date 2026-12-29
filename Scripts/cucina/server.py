@@ -16,7 +16,7 @@ import xml.etree.ElementTree as ET
 import recipes
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE.parents[1] / "Libs"))
 import weblog  # noqa: E402
 CACHE = Path(os.getenv('XDG_CACHE_HOME', str(Path.home()/'.cache')))/'cucina'
 DATA = Path(os.getenv('XDG_DATA_HOME', str(Path.home()/'.local/share')))/'cucina'
