@@ -150,6 +150,8 @@ def index():
     if mtime != LOADED[0]:
         with LOCK:
             words = json.loads(INDEX_FILE.read_text())
+            # A homograph carries its number on the site (glicine2); the list shows the word alone
+            words = [(name, re.sub(r"\d+$", "", lemma)) for name, lemma in words]
             INDEX = [(slug(lemma), name, lemma) for name, lemma in words]
             LOADED[0] = mtime
     return INDEX
