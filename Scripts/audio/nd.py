@@ -559,6 +559,8 @@ def launch_mpv(songs, title, shuffle=True, album_artist="", start_track=1):
         os.unlink(sock_path)
     cmd = ["mpv", "--no-video", "--msg-level=all=error,statusline=status",
            f"--input-ipc-server={sock_path}"]
+    if sys.platform == "darwin" and shutil.which("nd-nowplaying"):
+        cmd += ["--no-media-controls", "--no-input-media-keys"]
     if start_track > 1 and not shuffle:
         cmd.append(f"--playlist-start={min(start_track, len(songs)) - 1}")
     if shuffle:
