@@ -320,18 +320,18 @@ def deploy():
 
 
 # The help, laid out and coloured like spark's: name, arguments in grey, what it does
-COMMANDS = [("mpv", "[args]", "Play in the terminal. What a bare radio runs; extra arguments go to mpv."),
-            ("status", "", "The droid: recording, each station's relay, tape and piece, who is listening."),
-            ("watch", "", "The same, live, with the event log underneath ([q] quits)."),
-            ("log", "[-f]", "The event log: taps, pauses, stops, offline and back, refills; -f follows it."),
-            ("record", "[station...]", "Record stations on tape: all of them, or the ones named; starts the service if it is down."),
-            ("stop", "[station...]", "Stop recording stations on tape: all of them, or the ones named."),
+COMMANDS = [("mpv", "[args]", "Play in the terminal (default; args go to mpv)."),
+            ("status", "", "Show droid recording, relays, pieces, listeners."),
+            ("watch", "", "Live status with event log below ([q] quits)."),
+            ("log", "[-f]", "Event log (taps, pauses, stops); -f follows."),
+            ("record", "[station...]", "Record all or named stations; starts if down."),
+            ("stop", "[station...]", "Stop recording all or named stations."),
             ("up", "", "Start the service on the droid."),
             ("down", "", "Stop the service on the droid."),
-            ("restart", "[-y]", "Down, then up; it asks first, because every tape empties."),
-            ("deploy", "", "Copy the page and the server to the droid; a server change asks to restart."),
-            ("logos", "", "Rebuild the dark logos on the droid."),
-            ("help", "", "This. Also --help and -h.")]
+            ("restart", "[-y]", "Down, then up (asks first; empties tapes)."),
+            ("deploy", "", "Copy page and server to the droid."),
+            ("logos", "", "Rebuild dark logos on the droid."),
+            ("help", "", "Show this help (--help, -h).")]
 
 
 def usage():
