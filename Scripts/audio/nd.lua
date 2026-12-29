@@ -160,7 +160,7 @@ local function progress_bar(width)
 end
 
 local function set_status()
-  if cur_notice ~= "" then
+  if cur_notice ~= "" and not info_modal then
     mp.set_property("term-status-msg", rgb("ffffb3", "♪ " .. clip(cur_notice, math.max(10, columns() - 4))))
     return
   end
@@ -177,8 +177,10 @@ mp.register_script_message("nd-notice", function(msg)
   if notice_timer then notice_timer:kill() end
   notice_timer = mp.add_timeout(5, function()
     cur_notice = ""
+    if info_modal then draw_info() end
     set_status()
   end)
+  if info_modal then draw_info() end
   set_status()
 end)
 
@@ -326,7 +328,8 @@ local function draw_info()
       out[#out + 1] = clip(dim(string.format("%-14s", r[1])) .. rgb(col, r[2], idx == 1), cols) .. "\27[K\n"
     end
   end
-  out[#out + 1] = "\27[K\n" .. clip(dim("g get album · i or Esc close"), cols) .. "\27[K\n\27[J" .. string.format("\27[%d;1H", height())
+  local notice_line = cur_notice ~= "" and ("\27[K\n" .. clip(rgb("ffffb3", cur_notice), cols)) or ""
+  out[#out + 1] = "\27[K\n" .. clip(dim("g get album · i or Esc close"), cols) .. notice_line .. "\27[K\n\27[J" .. string.format("\27[%d;1H", height())
   io.write(table.concat(out))
   io.flush()
 end
