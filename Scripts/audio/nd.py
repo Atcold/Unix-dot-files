@@ -759,6 +759,10 @@ def launch_mpv(songs, title, shuffle=True, album_artist="", start_track=1):
         state["lyrics"] = []
         state["lyric_times"] = []
         state["last_lyric"] = None
+        al_name = (song.get("album") or "").strip().lower()
+        cached_al = load_json_file(ALBUMS_CACHE, [])
+        avail = any((a.get("name") or "").strip().lower() == al_name for a in cached_al) if al_name else False
+        send_mpv(["script-message", "nd-album-state", "available" if avail else "missing"])
         send_mpv(["script-message", "nd-lyric", "", "", "0", "-1"])
         send_np({
             "cmd": "set",

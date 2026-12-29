@@ -134,6 +134,7 @@ local last_sec = -1
 local last_filled = -1
 local cur_notice = ""
 local notice_timer = nil
+local cur_album_available = false
 
 local function bar_width()
   local lead_txt = cur_lead ~= 0.0 and string.format("  ·  lead %+.2fs", cur_lead) or ""
@@ -184,7 +185,13 @@ mp.register_script_message("nd-notice", function(msg)
   set_status()
 end)
 
+mp.register_script_message("nd-album-state", function(st)
+  cur_album_available = (st == "available")
+  if info_modal then draw_info() end
+end)
+
 mp.add_key_binding("g", "grab-album", function()
+  if cur_album_available then return end
   mp.set_property("user-data/nd-grab", tostring(mp.get_time()))
 end)
 
@@ -306,7 +313,7 @@ local function draw_info()
     { "Title", tag("title") ~= "" and tag("title") or mp.get_property("media-title", "?") },
     { "Artist", tag("artist") },
     { "Album Artist", tag("album_artist") ~= "" and tag("album_artist") or o.artist },
-    { "Album", tag("album") },
+    { "Album", tag("album") ~= "" and (tag("album") .. (cur_album_available and " (album available)" or "")) or "" },
     { "Year", tag("date") ~= "" and tag("date") or tag("year") },
     { "Track", tag("track") },
     { "Genre", tag("genre") },
@@ -328,8 +335,9 @@ local function draw_info()
       out[#out + 1] = clip(dim(string.format("%-14s", r[1])) .. rgb(col, r[2], idx == 1), cols) .. "\27[K\n"
     end
   end
+  local hint = cur_album_available and "i or Esc close" or "g get album · i or Esc close"
   local notice_line = cur_notice ~= "" and ("\27[K\n" .. clip(rgb("ffffb3", cur_notice), cols)) or ""
-  out[#out + 1] = "\27[K\n" .. clip(dim("g get album · i or Esc close"), cols) .. notice_line .. "\27[K\n\27[J" .. string.format("\27[%d;1H", height())
+  out[#out + 1] = "\27[K\n" .. clip(dim(hint), cols) .. notice_line .. "\27[K\n\27[J" .. string.format("\27[%d;1H", height())
   io.write(table.concat(out))
   io.flush()
 end
