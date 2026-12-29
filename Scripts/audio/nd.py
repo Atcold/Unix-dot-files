@@ -238,6 +238,70 @@ def alias_for_album(album_name, aliases):
     return ""
 
 
+def _fetch_merged_playlists():
+    found = []
+    for h in active_hosts():
+        try:
+            pls = call_host(h, "getPlaylists", timeout=3).get("playlists", {}).get("playlist", [])
+            found.extend(pls)
+        except (OSError, RuntimeError, FileNotFoundError, ValueError):
+            pass
+    return found
+
+
+def prompt_missing_aliases(albums, playlists=()):
+    if not sys.stdin.isatty():
+        return
+    aliases = load_aliases()
+    seen = set()
+    missing = []
+    for kind, items in (("playlist", playlists), ("album", albums)):
+        for a in items:
+            name = (a.get("name") or "").strip()
+            if not name or name.lower() in seen:
+                continue
+            seen.add(name.lower())
+            if not alias_for_album(name, aliases):
+                missing.append((kind, a))
+    if not missing:
+        return
+    print(dim(f"{len(missing)} item{'s' if len(missing) != 1 else ''} without an alias in {ALIASES_PATH}:"))
+    for kind, a in missing:
+        name = a["name"].strip()
+        if kind == "playlist":
+            label = f"playlist {bold(name)}"
+        else:
+            artist = a.get("artist") or ""
+            yr = a.get("year") or ""
+            meta = ", ".join(str(x) for x in (artist, yr) if x)
+            label = f"{bold(name)} ({meta})" if meta else bold(name)
+        while True:
+            try:
+                raw = input(f"  alias for {label} [enter to skip]: ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                return
+            if not raw:
+                break
+            low = raw.lower()
+            if low in aliases:
+                print(red("  ✗ ") + f"alias {bold(raw)} is already used for {aliases[low]}.")
+                continue
+            toml_key = raw if re.fullmatch(r"[A-Za-z0-9_-]+", raw) else json.dumps(raw)
+            os.makedirs(os.path.dirname(ALIASES_PATH), exist_ok=True)
+            prefix = ""
+            if os.path.exists(ALIASES_PATH):
+                with open(ALIASES_PATH, "rb") as f:
+                    content = f.read()
+                if content and not content.endswith(b"\n"):
+                    prefix = "\n"
+            with open(ALIASES_PATH, "a", encoding="utf-8") as f:
+                f.write(f"{prefix}{toml_key} = {json.dumps(name, ensure_ascii=False)}\n")
+            aliases[low] = name
+            ok(f"Added alias {accent(raw)} for {name}.")
+            break
+
+
 def load_json_file(path, default):
     try:
         return json.load(open(path))
@@ -962,9 +1026,12 @@ def list_playlists():
     if not playlists:
         print(dim("no playlists on " + HOST))
         return
-    for i, p in enumerate(playlists, 1):
+    aliases = load_aliases()
+    labels = [alias_for_album(p.get("name"), aliases) or str(i) for i, p in enumerate(playlists, 1)]
+    label_w = max((len(x) for x in labels), default=0)
+    for p, lbl in zip(playlists, labels):
         count = str(p.get("songCount", 0)).rjust(4)
-        print(f"  {cyan(str(i).rjust(2))}  {p['name']}  {dim(count)}")
+        print(f"  {accent(lbl.ljust(label_w))}  {p['name']}  {dim(count)}")
 
 
 def fit_row(prefix, body, suffix, width=80):
@@ -1147,7 +1214,9 @@ def main(args):
     ensure_host()
     if rest == ["update"]:
         found = refresh_albums_cache()
+        playlists = _fetch_merged_playlists()
         ok(f"Updated cache: {len(found)} complete albums.")
+        prompt_missing_aliases(found, playlists)
         return
     if rest in (["list"], ["--list"]):
         list_playlists()
