@@ -321,6 +321,7 @@ def deploy():
 
 # The help, laid out and coloured like spark's: name, arguments in grey, what it does
 COMMANDS = [("mpv", "[args]", "Play in the terminal (default; args go to mpv)."),
+            ("list", "", "List stations with key codes and slugs."),
             ("status", "", "Show droid recording, relays, pieces, listeners."),
             ("watch", "", "Live status with event log below ([q] quits)."),
             ("log", "[-f]", "Event log (taps, pauses, stops); -f follows."),
@@ -349,12 +350,39 @@ def usage():
     print("\n" + c("$RADIO_HOST names the droid; it defaults to alfdroid.", "2") + "\n")
 
 
+def list_stations():
+    try:
+        st = api("/api/status")
+        rows = [(code(i), s["slug"], s["name"], s.get("colour"))
+                for i, s in enumerate(st["stations"], 1)]
+    except OSError:
+        m3u = Path.home() / ".config/mpv/radio.m3u"
+        rows = []
+        name = ""
+        if m3u.exists():
+            for line in m3u.read_text().splitlines():
+                if line.startswith("#EXTINF:"):
+                    name = line.split(",", 1)[1].strip()
+                elif line and not line.startswith("#"):
+                    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+                    rows.append((code(len(rows) + 1), slug, name, None))
+    if not rows:
+        say(f"{GREY}no stations found{R}")
+        return
+    slug_w = max(len(sl) for _, sl, _, _ in rows)
+    for k, sl, name, col in rows:
+        label = rgb(col, name) if col else name
+        say(f"  {DIM}{k:>2}{R}  {GREY}{sl.ljust(slug_w)}{R}  {label}")
+
+
 def main(argv):
     cmd, rest = (argv[0], argv[1:]) if argv else ("mpv", [])
     if LOCAL and cmd in ("mpv", "deploy", "logos"):
         sys.exit(f"radio {cmd} runs on a Mac; on the droid: status, watch, log, record, stop, up, down, restart")
     if cmd == "mpv":
         os.execvp("mpv", ["mpv", "--profile=radio", "--playlist=~~/radio.m3u", *rest])
+    elif cmd == "list":
+        list_stations()
     elif cmd == "status":
         try:
             say("\n".join(frame(names(), with_events=False)))
