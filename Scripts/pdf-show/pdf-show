@@ -6,8 +6,11 @@
 Between sunset and sunrise they open in Preview with View ▸ Use Dark Appearance for PDF, after
 every Preview document is closed (Preview names windows by file name alone); a PDF whose first page
 is already dark, such as slides on black, keeps its own colours. In daylight they open
-in Skim, which reloads them on every rebuild, and so they do at night on a Mac older than
-macOS 26, whose Preview has no dark appearance. Sunset comes from the time zone's main city.
+in Skim, which reloads them on every rebuild. Sunset comes from the time zone's main city.
+
+At night on a Mac older than macOS 26, whose Preview has no dark appearance, Skim shows a dark copy
+that pdf-darken makes in /tmp/pdf-show/dark/ with Preview's colours. A watcher in the background
+remakes the copy after every rebuild, and syncs it with --to, until the document is closed in Skim.
 
 With --to <peer>, the PDFs are synced to /tmp/pdf-show/ on the remote Mac with rsync and shown
 there the same way, with every command and AppleScript sent to the peer over ssh, on stdin.
@@ -111,23 +114,90 @@ def skim_page(page):
     return f'tell application "Skim" to go document 1 to page {page} of document 1'
 
 
+DARK = '/tmp/pdf-show/dark'  # dark copies, under the name of the PDF they come from
+REMOTE = '/tmp/pdf-show'
+DARKEN = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'pdf-darken')
+
+
+def darken(src):
+    dst = f'{DARK}/{os.path.basename(src)}'
+    subprocess.run([DARKEN, src, dst], check=True)
+    return dst
+
+
+def sync(files):
+    # --inplace keeps the file Skim watches, so Skim reloads it as it does after a rebuild
+    subprocess.run(['rsync', '-a', '--inplace', *files, f'{PEER}:{REMOTE}/'], check=True)
+
+
+def in_skim(name):
+    names = osa('if application "Skim" is running then tell application "Skim" to get name of every document')
+    return name in [n.strip() for n in names.split(',')]
+
+
+def watch(src):
+    """Remake the dark copy of src after every rebuild, until Skim closes it."""
+    name = os.path.basename(src)
+    pidfile = f'{DARK}/{name}.pid'
+    try:  # one watcher for each file: a new pdf-show replaces the old one
+        os.kill(int(open(pidfile).read()), 15)
+    except (OSError, ValueError):
+        pass
+    open(pidfile, 'w').write(str(os.getpid()))
+    last, checked = os.path.getmtime(src), time.time()
+    while True:
+        time.sleep(1)
+        if time.time() - checked > 10:
+            if not in_skim(name):
+                break
+            checked = time.time()
+        try:
+            m = os.path.getmtime(src)
+        except OSError:
+            continue  # gone for a moment while LaTeX rewrites it
+        if m == last:
+            continue
+        time.sleep(1)  # let the rebuild finish writing
+        if os.path.getmtime(src) != m:
+            continue
+        last = m
+        try:
+            dst = darken(src)
+            if PEER:
+                sync([dst])
+        except subprocess.CalledProcessError:
+            pass  # a half-written PDF: the next change tries again
+    os.remove(pidfile)
+
+
 parser = argparse.ArgumentParser(add_help=True)
 parser.add_argument('--to', help='Sync PDFs to this SSH peer and show them there.')
 parser.add_argument('--fit', action='store_true', help='Resize front Skim window to fill the desktop and zoom to fit.')
 parser.add_argument('--page', type=int, help='Jump Skim document 1 to this 1-based page number.')
+parser.add_argument('--watch', action='store_true', help=argparse.SUPPRESS)  # the background watcher
 parser.add_argument('files', nargs='+')
 args = parser.parse_args()
+PEER = args.to
+
+if args.watch:
+    watch(args.files[0])
+    sys.exit(0)
 
 local = [os.path.abspath(f) for f in args.files]
 names = [os.path.basename(f) for f in local]
-files = local
-if args.to:
-    PEER, remote_dir = args.to, '/tmp/pdf-show'
-    run('mkdir', '-p', remote_dir)
-    subprocess.run(['rsync', '-a', *local, f'{PEER}:{remote_dir}/'], check=True)
-    files = [f'{remote_dir}/{n}' for n in names]
-
-dark = night() and dark_preview()
+late = night()
+dark = late and dark_preview()
+# After sunset on a Mac whose Preview has no dark appearance, Skim shows a dark copy instead,
+# remade by a watcher after every rebuild.
+copied = [f for f in local if late and not dark and not dark_page(f)]
+if copied:
+    os.makedirs(DARK, exist_ok=True)
+shown = [darken(f) if f in copied else f for f in local]
+files = shown
+if PEER:
+    run('mkdir', '-p', REMOTE)
+    sync(shown)
+    files = [f'{REMOTE}/{n}' for n in names]
 app = 'Preview' if dark else 'Skim'
 if dark:
     osa('tell application "Preview" to close every document')
@@ -159,4 +229,8 @@ if app == 'Skim' and args.fit:
     osa(SKIM_FIT)
 if app == 'Skim' and args.page is not None:
     osa(skim_page(args.page))
-print(f'{app}{" (dark)" if dark else ""}{f" on {PEER}" if PEER else ""}: {", ".join(names)}')
+for f in copied:
+    subprocess.Popen([os.path.realpath(__file__), '--watch', *(['--to', PEER] if PEER else []), f],
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)
+print(f'{app}{" (dark)" if dark else " (dark copy)" if copied else ""}{f" on {PEER}" if PEER else ""}: {", ".join(names)}')

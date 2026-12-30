@@ -1,0 +1,98 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# dependencies = ["pikepdf"]
+# ///
+"""Write a dark copy of a PDF, the way Preview's View ▸ Use Dark Appearance for PDF shows it.
+
+  pdf-darken in.pdf out.pdf
+
+Every vector colour, whether set with rg/RG, g/G, k/K, or with sc/scn in a Device or ICCBased colour
+space, goes through Preview's mapping: each sRGB channel c becomes 1 - m + (c - m)/2, where m is the
+mean of the three channels. Images and gradients stay as they are, and the unpainted paper turns
+grey 30, as in Preview.
+"""
+import sys
+import pikepdf
+
+PAPER = 30 / 255
+
+
+def dark(r, g, b):
+    m = (r + g + b) / 3
+    return [min(1, max(0, 1 - m + (c - m) / 2)) for c in (r, g, b)]
+
+
+def to_rgb(v):
+    if len(v) == 1:
+        return v * 3
+    if len(v) == 4:
+        c, m, y, k = v
+        return [(1 - c) * (1 - k), (1 - m) * (1 - k), (1 - y) * (1 - k)]
+    return v
+
+
+def from_rgb(rgb, n):
+    """Back into a space of n components: grey takes the mean, CMYK the plain complement."""
+    if n == 1:
+        return [sum(rgb) / 3]
+    if n == 4:
+        return [1 - rgb[0], 1 - rgb[1], 1 - rgb[2], 0]
+    return rgb
+
+
+def components(cs, resources):
+    """1, 3 or 4 for a colour space that gets rewritten, None for Pattern, Indexed, or Separation."""
+    if isinstance(cs, pikepdf.Name):
+        fixed = {'/DeviceGray': 1, '/DeviceRGB': 3, '/DeviceCMYK': 4, '/G': 1, '/RGB': 3, '/CMYK': 4}
+        if str(cs) in fixed:
+            return fixed[str(cs)]
+        cs = (resources.get('/ColorSpace') or {}).get(str(cs))
+    if isinstance(cs, pikepdf.Array):
+        kind = str(cs[0])
+        if kind == '/ICCBased':
+            return int(cs[1].N)
+        if kind in ('/CalRGB', '/CalGray'):
+            return 3 if kind == '/CalRGB' else 1
+    return None
+
+
+def nums(v):
+    return [pikepdf.Object.parse(f'{x:.4f}'.encode()) for x in v]
+
+
+def rewrite(obj, resources, seen):
+    if obj.objgen != (0, 0) and obj.objgen in seen:
+        return
+    seen.add(obj.objgen)
+    space = {'fill': pikepdf.Name.DeviceGray, 'stroke': pikepdf.Name.DeviceGray}
+    out = []
+    for operands, op in pikepdf.parse_content_stream(obj):
+        o = str(op)
+        if o in ('cs', 'CS'):
+            space['stroke' if o == 'CS' else 'fill'] = operands[0]
+        elif o in ('rg', 'RG', 'g', 'G', 'k', 'K'):
+            operands = nums(dark(*to_rgb([float(x) for x in operands])))
+            op = pikepdf.Operator('RG' if o.isupper() else 'rg')
+        elif o in ('sc', 'scn', 'SC', 'SCN'):
+            n = components(space['stroke' if o.isupper() else 'fill'], resources)
+            if n and len(operands) == n:
+                operands = nums(from_rgb(dark(*to_rgb([float(x) for x in operands])), n))
+        out.append((operands, op))
+    obj.write(pikepdf.unparse_content_stream(out))
+    for pat in (resources.get('/Pattern') or {}).values():
+        if int(pat.get('/PatternType', 0)) == 1:
+            rewrite(pat, pat.get('/Resources') or resources, seen)
+    for x in (resources.get('/XObject') or {}).values():
+        if x.get('/Subtype') == '/Form':
+            rewrite(x, x.get('/Resources') or resources, seen)
+
+
+pdf = pikepdf.open(sys.argv[1])
+seen = set()
+for page in pdf.pages:
+    page.contents_coalesce()
+    rewrite(page.Contents, page.Resources, seen)
+    x0, y0, x1, y1 = [float(v) for v in page.mediabox]
+    # Grey paper, then white as the colour every unset fill and stroke starts from.
+    page.contents_add(pdf.make_stream(f'q {PAPER:.4f} g {x0} {y0} {x1 - x0} {y1 - y0} re f Q 1 g 1 G\n'.encode()), prepend=True)
+pdf.save(sys.argv[2])
