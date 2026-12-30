@@ -2,6 +2,8 @@
 
 Each tool has its own folder with its README. Modules that several tools share are in `Libs/`.
 
+The `Makefile` puts the command-line tools on the PATH as links in `~/.local/bin`: `make install` links every tool, `make install pdf-show` links one, and `make list` shows which links are in place. A new tool goes into its `TOOLS` list. The radio, the BESAgent watcher, and cucina have their own installers for what they need beyond the link.
+
 - **[audio/](audio/README.md)**: the music library's tools: recording Spotify from BlackHole, listening while recording, fetching songs through slskd, and browsing Navidrome.
 - **[besagent-watch/](besagent-watch/README.md)**: a launch daemon that restarts BigFix's agent when its memory passes 200 MB.
 - **[cascadia-font/](cascadia-font/README.md)**: patches Cascadia's Nerd Font into AlfFONT, with pinyin, Mac key symbols, and tamer ligatures.

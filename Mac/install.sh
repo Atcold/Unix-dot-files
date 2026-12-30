@@ -5,8 +5,7 @@ brew install visual-studio-code rectangle keepingyouawake spotify vlc stats avid
 brew install font-caskaydia-cove-nerd-font  # terminal Nerd Font (icon glyphs + ligatures)
 brew install mac-mouse-fix
 pipx install python-kasa  # kasa: Kasa smart plugs over the LAN
-mkdir -p $HOME/.local/bin  # spark: AlfSPARK on/off from anywhere (Scripts/README.md)
-ln -sf "$(cd "$(dirname "$0")/.." && pwd)/Scripts/spark/spark.py" $HOME/.local/bin/spark
+make -C "$(dirname "$0")/../Scripts" install  # my tools on the PATH, ~/.local/bin (Scripts/README.md)
 brew install task  # Taskwarrior: config and tasks shared through Dropbox
 mkdir -p $HOME/.config
 ln -sfn $HOME/Dropbox/Apps/taskwarrior/config $HOME/.config/task
