@@ -7,7 +7,7 @@ Settings for Termux, the Linux terminal app on Android, as used on `AlfDROID`.
 ```
 pkg install git
 git clone git@github.com:Atcold/Unix-dot-files.git ~/.settings
-cd ~/.settings/Termux && ./install.sh
+cd ~/.settings/Termux && ./install.sh <device>   # e.g. alfdroid or alfdroid2
 ```
 
 The installer sets up:
@@ -19,7 +19,7 @@ The installer sets up:
 
 ## Services
 
-`Termux:Boot` runs each script in `boot/` when the phone starts. A `# status:` line in each script names its services for the status page.
+`Termux:Boot` runs each script in `~/.termux/boot`, linked by `install.sh <device>` to `boot-<device>/` (`boot-alfdroid/` or `boot-alfdroid2/`). A `# status:` line in each script names its services for the status page.
 
 - **sshd** (`boot/start-sshd`, port 8022): SSH, the wake lock, and a nudge to Tailscale after boot.
 - **home** (`boot/home`, port 8000): the homepage and its status page, in `home/`.

@@ -1,4 +1,13 @@
-echo 'Installing essential command line tools'
+DEVICE="${1:-}"
+if [ -z "$DEVICE" ] && [ -f "$PREFIX/etc/machine-info" ]; then
+    DEVICE="$(grep '^PRETTY_HOSTNAME=' "$PREFIX/etc/machine-info" | cut -d= -f2 | tr '[:upper:]' '[:lower:]')"
+fi
+if [ -z "$DEVICE" ] || [ ! -d "$(pwd)/boot-$DEVICE" ]; then
+    echo "Usage: ./install.sh <device>  (available: $(ls -d boot-* 2>/dev/null | sed 's/^boot-//' | tr '\n' ' '))" >&2
+    exit 1
+fi
+
+echo "Installing essential command line tools for $DEVICE"
 
 pkg install -y git bash-completion eza fzf ripgrep htop tmux openssh neovim vim python uv ncurses-utils
 
@@ -13,12 +22,12 @@ ln -s $(pwd)/termux.properties $HOME/.termux/termux.properties
 ln -s $(pwd)/colors.properties $HOME/.termux/colors.properties
 
 # Termux:Boot runs the scripts in ~/.termux/boot when the phone starts. That folder is a
-# link to boot/ here, so every service with a script in boot/ starts with the phone. A
+# link to boot-$DEVICE/ here, so only this device's services start with the phone. A
 # real folder left from an older install is kept aside as boot.old.
 if [ -d $HOME/.termux/boot ] && [ ! -L $HOME/.termux/boot ]; then
     mv $HOME/.termux/boot $HOME/.termux/boot.old
 fi
-ln -sfn $(pwd)/boot $HOME/.termux/boot
+ln -sfn "$(pwd)/boot-$DEVICE" $HOME/.termux/boot
 
 # The terminal font: AlfFONT, Cascadia's ExtraLight Nerd Font face patched by Scripts/,
 # as on the Mac, without the Mac key symbols, which come from Menlo. Termux takes one
