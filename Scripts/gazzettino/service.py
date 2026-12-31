@@ -352,7 +352,7 @@ def schedule_auto_stop(minutes):
     if AUTO_STOP_TIMER is not None:
         AUTO_STOP_TIMER.cancel()
     if minutes and minutes > 0:
-        AUTO_STOP_TIMER = threading.Timer(minutes * 60, lambda: stop_playback("both", power_off_tv=True))
+        AUTO_STOP_TIMER = threading.Timer(minutes * 60, lambda: stop_playback("both", power_off_tv=False))
         AUTO_STOP_TIMER.daemon = True
         AUTO_STOP_TIMER.start()
 
