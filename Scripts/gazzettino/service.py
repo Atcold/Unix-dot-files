@@ -327,13 +327,16 @@ def tv_stop(power_off=True):
     except Exception as exc:
         log(f"tv_stop dlna exc={exc}")
     if power_off and tv_online():
-        res = subprocess.run(
-            [sys.executable, str(SCRIPT_DIR / "tv-power.py"), "off"],
-            capture_output=True,
-            text=True,
-            timeout=25,
-        )
-        log(f"tv_power off rc={res.returncode} {res.stdout.strip()} {res.stderr.strip()}")
+        try:
+            res = subprocess.run(
+                [sys.executable, str(SCRIPT_DIR / "tv-power.py"), "off"],
+                capture_output=True,
+                text=True,
+                timeout=25,
+            )
+            log(f"tv_power off rc={res.returncode} {res.stdout.strip()} {res.stderr.strip()}")
+        except Exception as exc:
+            log(f"tv_power off exc={exc}")
 
 
 def target_list(target):
