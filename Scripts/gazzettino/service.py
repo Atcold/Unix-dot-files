@@ -537,8 +537,11 @@ class APIHandler(BaseHTTPRequestHandler):
                 )
                 self._send_json(200 if not res["errors"] else 502, res)
             elif self.path == "/stop":
-                res = stop_playback(body.get("target", "both"), power_off_tv=body.get("power_off_tv", True))
+                res = stop_playback(body.get("target", "both"), power_off_tv=body.get("power_off_tv", False))
                 self._send_json(200, res)
+            elif self.path == "/off":
+                res = stop_playback("tv", power_off_tv=True)
+                self._send_json(200, {"off": res["stopped"]})
             elif self.path == "/move":
                 to = body.get("to")
                 if to not in ("mini", "tv", "both"):
@@ -555,7 +558,7 @@ class APIHandler(BaseHTTPRequestHandler):
                     started.extend(r["started"])
                     errors.update(r["errors"])
                 for dev in to_stop:
-                    stop_playback(dev, power_off_tv=body.get("power_off_tv", True))
+                    stop_playback(dev, power_off_tv=body.get("power_off_tv", False))
                 self._send_json(200 if not errors else 502, {"started": started, "stopped": to_stop, "errors": errors})
             elif self.path == "/target":
                 target = body.get("target")

@@ -9,7 +9,7 @@ Plays the Rai Friuli Venezia Giulia regional radio news (GR Regionale) on a Goog
 - `tv-relay.py`: transcodes the live HLS stream to HTTP MP3 with `ffmpeg` and starts DLNA playback on a Samsung Tizen TV (which rejects `.m3u8` directly).
 - `tv-power.py`: wakes the TV with Wake-on-LAN (`on`) and sends `KEY_POWER` over the Tizen WebSocket API (`off`), saving the one-time pairing token locally.
 - `tv-test.sh`: runs the wake, stream, and power-off sequence end to end.
-- `service.py`: scheduler and HTTP API (port 8090) for the daily broadcast schedule, per-broadcast target (`mini`, `tv`, `both`, `none`), skip/restore dates, live play/stop/move, and status.
+- `service.py`: scheduler and HTTP API (port 8090) for the daily broadcast schedule, per-broadcast target (`mini`, `tv`, `both`, `none`), skip/restore dates, live play/stop/off/move, and status.
 
 ## Configuration
 
