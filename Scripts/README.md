@@ -10,6 +10,7 @@ The `Makefile` puts the command-line tools on the PATH as links in `~/.local/bin
 - **[cucina/](cucina/README.md)**: GialloZafferano's recipes as cooking cards, from the terminal or a browser.
 - **[deskreen-patch/](deskreen-patch/README.md)**: rebuilds Deskreen CE as a dark, Retina second screen for one known Mac.
 - **[dizionario/](dizionario/README.md)**: an Italian dictionary page, served from Termux.
+- **[gazzettino/](gazzettino/README.md)**: plays the Rai FVG regional radio news on a Cast speaker and on a Samsung Tizen TV.
 - **[maclink/](maclink/README.md)**: checks and sets the Thunderbolt, Ethernet, Wi-Fi, and tailnet links between two Macs.
 - **[pane-send/](pane-send/README.md)**: types into the side tmux pane, after checking what runs there.
 - **[para/](para/README.md)**: Tab completion for Taskwarrior's PARA projects, and a demo of `para new`.
