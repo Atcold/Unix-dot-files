@@ -19,7 +19,7 @@ packet with the sending node's key, so a tailnet address identifies its machine.
 GET /latest?since=<time> answers every message stored after that time (RFC 3339, such as
 2027-01-01T16:00:00Z), oldest first, with its chat, sender, and text, and "latest", the
 newest message's time, which the next call can pass as since. It also answers "unread",
-every chat WhatsApp marks unread with its count, and marks each message "unread" when it
+every chat WhatsApp marks unread with its count, leaving out groups I have left, and marks each message "unread" when it
 is among its chat's newest received messages within that count. It reads only the local
 store, so it costs WhatsApp nothing.
 
@@ -107,10 +107,14 @@ def latest(since):
         if not cursor:
             break
     # WhatsApp keeps an unread count per chat; its newest received messages are the unread ones.
+    # A group I left keeps its chat and count but drops out of the group list, so it is skipped.
+    groups = {g["JID"] for g in wacli("groups", "list")
+              if g["LeftAt"].startswith("0001-")}
     unread = [{"chat": c["jid"], "chat_name": c["name"], "kind": c["kind"],
                "unread_count": c["unread_count"], "archived": c["archived"],
                "muted": bool(c["muted_until"]), "last_message": c["last_message_ts"]}
-              for c in wacli("chats", "list", "--unread", "--limit", "1000")]
+              for c in wacli("chats", "list", "--unread", "--limit", "1000")
+              if c["kind"] != "group" or c["jid"] in groups]
     left = {c["chat"]: c["unread_count"] for c in unread}
     for m in reversed(messages):
         m["unread"] = not m["from_me"] and left.get(m["chat"], 0) > 0
