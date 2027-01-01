@@ -7,7 +7,7 @@ curl -X POST http://alfdroid:8091/wacli -d '{"args": ["messages", "search", "pic
 curl 'http://alfdroid:8091/latest?since=2027-01-01T16:00:00Z'
 ```
 
-- **`POST /wacli`** runs `wacli --json …` with the given arguments and answers with its JSON. The commands that set up the linked device (`accounts`, `auth`, `sync`, `store`) are refused.
+- **`POST /wacli`** runs `wacli --json …` with the given arguments and answers with its JSON. After a send, it marks the chat read through the message replied or reacted to, as replying on the phone does. The commands that set up the linked device (`accounts`, `auth`, `sync`, `store`) are refused.
 - **`GET /latest?since=`** answers every message stored after that time, in every chat, oldest first, with chat and sender names, and the chats WhatsApp marks unread with their counts. Each message says whether it is unread. It reads only the local store.
 - **`GET /media?chat=&id=`** answers with one message's image, audio, video, or document, downloaded from WhatsApp.
 - **`GET /health`** answers `{"ok": true}`.

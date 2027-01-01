@@ -6,7 +6,9 @@ server runs `wacli --json <args>` against the store that `sync --follow` keeps c
 (see boot-alfdroid/wacli) and answers with wacli's JSON. Send commands and the chat state
 commands go through the running sync, which owns the store's lock; a command that the
 sync does not take, such as `groups leave`, fails with "store is locked" while it runs.
-The commands that set up or replace the linked device (accounts, auth, sync, store) and
+After a send succeeds, the server marks its chat read, through the message replied or
+reacted to when there is one, as replying on the phone does; the answer carries the
+outcome as "marked_read". The commands that set up or replace the linked device (accounts, auth, sync, store) and
 the flags that pick another store or account are refused.
 
 The config, ~/.config/wacli-server/config.json, holds what stays out of this repo:
@@ -119,6 +121,31 @@ def latest(since):
             "unread": unread, "messages": messages}
 
 
+def flag(args, name):
+    """The value given to a flag, as --name value or --name=value, or None."""
+    for i, a in enumerate(args):
+        if a == name and i + 1 < len(args):
+            return args[i + 1]
+        if a.startswith(name + "="):
+            return a.split("=", 1)[1]
+    return None
+
+
+def mark_read(args):
+    """After a send, mark its chat read: through the message replied or reacted to, if any.
+    Answering a chat means it has been seen, as when replying on the phone. Returns the
+    outcome for the client, or the error as text, since the send itself already went out."""
+    chat = flag(args, "--to")
+    if not chat:
+        return None
+    through = flag(args, "--reply-to") or (flag(args, "--id") if args[1:2] == ["react"] else None)
+    try:
+        return wacli("chats", "mark-read", "--chat", chat,
+                     *(["--through-message-id", through] if through else []))
+    except (RuntimeError, subprocess.TimeoutExpired) as e:
+        return f"not marked read: {e}"
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def reply(self, code, body):
         self.status = code
@@ -223,7 +250,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                timeout=TIMEOUT, stdin=subprocess.DEVNULL)
         except subprocess.TimeoutExpired:
             return self.reply(504, {"error": f"wacli took over {TIMEOUT} s"})
-        if p.returncode == 0:
+        if p.returncode == 0 and args[0] == "send":
+            self.reply(200, dict(json.loads(p.stdout), marked_read=mark_read(args)))
+        elif p.returncode == 0:
             self.reply(200, p.stdout)
         else:
             self.reply(502, {"error": p.stderr.decode(errors="replace").strip(),
