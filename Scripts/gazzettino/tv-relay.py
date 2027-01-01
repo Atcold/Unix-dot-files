@@ -5,10 +5,14 @@ import html
 import os
 import pathlib
 import subprocess
+import sys
 import threading
 import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tv"))
+from dlna import dlna_play as _dlna_play
 
 RELINKER = "https://mediapolis.rai.it/relinker/relinkerServlet.htm?cont=1330078&output=7"
 
@@ -51,43 +55,7 @@ def resolve_hls_url():
 
 
 def dlna_play(media_url):
-    svc = "urn:schemas-upnp-org:service:AVTransport:1"
-
-    def soap(action, body):
-        xml = (
-            '<?xml version="1.0" encoding="utf-8"?>'
-            '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
-            's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
-            f'<s:Body><u:{action} xmlns:u="{svc}">{body}</u:{action}></s:Body>'
-            "</s:Envelope>"
-        ).encode()
-        req = urllib.request.Request(
-            TV_CTRL,
-            data=xml,
-            headers={
-                "Content-Type": 'text/xml; charset="utf-8"',
-                "SOAPAction": f'"{svc}#{action}"',
-            },
-        )
-        with urllib.request.urlopen(req, timeout=8) as r:
-            print(f"[DLNA] {action}: {r.status}", flush=True)
-
-    meta = html.escape(
-        '<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" '
-        'xmlns:dc="http://purl.org/dc/elements/1.1/" '
-        'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">'
-        '<item id="0" parentID="-1" restricted="1">'
-        "<dc:title>Rai FVG GR Regionale</dc:title>"
-        "<upnp:class>object.item.audioItem.audioBroadcast</upnp:class>"
-        f'<res protocolInfo="http-get:*:audio/mpeg:*">{html.escape(media_url)}</res>'
-        "</item></DIDL-Lite>"
-    )
-    soap(
-        "SetAVTransportURI",
-        f"<InstanceID>0</InstanceID><CurrentURI>{html.escape(media_url)}</CurrentURI>"
-        f"<CurrentURIMetaData>{meta}</CurrentURIMetaData>",
-    )
-    soap("Play", "<InstanceID>0</InstanceID><Speed>1</Speed>")
+    _dlna_play(TV_IP, media_url, "Rai FVG GR Regionale", "audio/mpeg", "object.item.audioItem.audioBroadcast")
 
 
 class Handler(BaseHTTPRequestHandler):

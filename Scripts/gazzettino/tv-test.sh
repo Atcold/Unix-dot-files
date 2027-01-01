@@ -7,7 +7,7 @@ tv_ip="${GAZZETTINO_TV_IP:-192.0.2.20}"
 duration="${1:-20}"
 
 echo "[1/4] Sending Wake-on-LAN..."
-python3 "$dir/tv-power.py" on
+python3 "$dir/../tv/tv-power.py" on
 
 echo "[2/4] Waiting for TV DLNA/API to come online..."
 for i in $(seq 1 30); do
@@ -27,5 +27,5 @@ kill "$relay_pid" 2>/dev/null || true
 wait "$relay_pid" 2>/dev/null || true
 
 echo "[4/4] Turning TV off..."
-uv run --with websockets python3 "$dir/tv-power.py" off
+uv run --with websockets python3 "$dir/../tv/tv-power.py" off
 echo "Done."
