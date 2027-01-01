@@ -491,6 +491,11 @@ def scheduler_loop():
                 continue
             last_fired = key
             target = effective_target(date_str, hhmm)
+            with LOCK:
+                already_active = list(STATE["active_targets"])
+            if already_active:
+                log(f"schedule skipping {key} target={target}: already active {already_active}")
+                continue
             log(f"schedule firing {key} target={target}")
             if target == "none":
                 with LOCK:
