@@ -42,6 +42,9 @@ Host localhost
 Host alfdroid
     Port 8022
 
+Host alfdroid2
+    Port 8022
+
 Host guzdroid
     HostName guzdroid.tail350166.ts.net
     Port 8022
