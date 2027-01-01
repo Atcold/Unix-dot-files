@@ -21,6 +21,10 @@ every chat WhatsApp marks unread with its count, and marks each message "unread"
 is among its chat's newest received messages within that count. It reads only the local
 store, so it costs WhatsApp nothing.
 
+GET /media?chat=<jid>&id=<message id> downloads that message's image, audio, video, or
+document from WhatsApp and answers with the file itself, with its MIME type; the file is
+deleted on the phone once sent.
+
 GET /health answers {"ok": true} to the same clients.
 
 Every request goes to ~/.local/share/wacli/requests.log with its time, caller, request
@@ -33,6 +37,7 @@ import ipaddress
 import json
 import socket
 import subprocess
+import tempfile
 import time
 import traceback
 import urllib.parse
@@ -160,6 +165,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         url = urllib.parse.urlsplit(self.path)
         if url.path == "/health":
             return self.reply(200, {"ok": True})
+        if url.path == "/media":
+            return self.media(urllib.parse.parse_qs(url.query))
         if url.path != "/latest":
             return self.reply(404, {"error": "not found"})
         try:
@@ -173,6 +180,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.reply(504, {"error": f"wacli took over {TIMEOUT} s"})
         except RuntimeError as e:
             self.reply(502, {"error": str(e)})
+
+    def media(self, query):
+        """Download one message's media into a temporary folder and answer with its bytes."""
+        try:
+            chat, msg = query["chat"][0], query["id"][0]
+        except KeyError:
+            return self.reply(400, {"error": "media needs chat and id"})
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                info = wacli("media", "download", "--chat", chat, "--id", msg, "--output", tmp + "/")
+            except subprocess.TimeoutExpired:
+                return self.reply(504, {"error": f"wacli took over {TIMEOUT} s"})
+            except RuntimeError as e:
+                return self.reply(502, {"error": str(e)})
+            data = Path(info["path"]).read_bytes()
+        self.status = 200
+        self.send_response(200)
+        self.send_header("Content-Type", info.get("mime_type") or "application/octet-stream")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Content-Disposition", f'attachment; filename="{Path(info["path"]).name}"')
+        self.end_headers()
+        self.wfile.write(data)
 
     def post(self):
         if not self.allowed():

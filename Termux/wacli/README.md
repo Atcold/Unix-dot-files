@@ -9,6 +9,7 @@ curl 'http://alfdroid:8091/latest?since=2027-01-01T16:00:00Z'
 
 - **`POST /wacli`** runs `wacli --json …` with the given arguments and answers with its JSON. The commands that set up the linked device (`accounts`, `auth`, `sync`, `store`) are refused.
 - **`GET /latest?since=`** answers every message stored after that time, in every chat, oldest first, with chat and sender names, and the chats WhatsApp marks unread with their counts. Each message says whether it is unread. It reads only the local store.
+- **`GET /media?chat=&id=`** answers with one message's image, audio, video, or document, downloaded from WhatsApp.
 - **`GET /health`** answers `{"ok": true}`.
 
 `boot-alfdroid/wacli` keeps the store current with `wacli sync --follow`, which holds the store's lock. Sends and chat state changes go through it; a command it does not take, such as `groups leave`, fails with "store is locked" until the sync stops. On the Macs, `Scripts/wacli` runs every command on the phone over SSH.
