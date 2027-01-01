@@ -16,7 +16,9 @@ packet with the sending node's key, so a tailnet address identifies its machine.
 
 GET /latest?since=<time> answers every message stored after that time (RFC 3339, such as
 2027-01-01T16:00:00Z), oldest first, with its chat, sender, and text, and "latest", the
-newest message's time, which the next call can pass as since. It reads only the local
+newest message's time, which the next call can pass as since. It also answers "unread",
+every chat WhatsApp marks unread with its count, and marks each message "unread" when it
+is among its chat's newest received messages within that count. It reads only the local
 store, so it costs WhatsApp nothing.
 
 GET /health answers {"ok": true} to the same clients.
@@ -97,9 +99,19 @@ def latest(since):
         cursor = page.get("next_cursor") if page.get("has_more") else None
         if not cursor:
             break
+    # WhatsApp keeps an unread count per chat; its newest received messages are the unread ones.
+    unread = [{"chat": c["jid"], "chat_name": c["name"], "kind": c["kind"],
+               "unread_count": c["unread_count"], "archived": c["archived"],
+               "muted": bool(c["muted_until"]), "last_message": c["last_message_ts"]}
+              for c in wacli("chats", "list", "--unread", "--limit", "1000")]
+    left = {c["chat"]: c["unread_count"] for c in unread}
+    for m in reversed(messages):
+        m["unread"] = not m["from_me"] and left.get(m["chat"], 0) > 0
+        if m["unread"]:
+            left[m["chat"]] -= 1
     return {"since": since, "latest": messages[-1]["time"] if messages else None,
             "last_sync_at": (data.get("source") or {}).get("last_sync_at"),
-            "messages": messages}
+            "unread": unread, "messages": messages}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
