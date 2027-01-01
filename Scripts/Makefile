@@ -1,7 +1,7 @@
 BIN   := $(HOME)/.local/bin
 TOOLS := audio/audio-pipe.py audio/nd.py audio/slsk-fetch.py audio/spotrec.py cucina/cucina \
          maclink/maclink.py pane-send/pane-send.py pdf-show/pdf-show radio/radio \
-         slides/slides.py spark/spark.py
+         slides/slides.py spark/spark.py wacli/wacli
 NAMES := $(basename $(notdir $(TOOLS)))
 
 .DEFAULT_GOAL := help

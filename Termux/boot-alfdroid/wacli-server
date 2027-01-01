@@ -1,0 +1,6 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# status: wacli-server | wacli/wacli-server.py | 8091 | WhatsApp for Muse
+# Run by Termux:Boot when the phone starts: WhatsApp for Muse on :8091, through wacli.
+if ! pgrep -f "wacli/wacli-server.py" > /dev/null; then
+    setsid -f python3 $HOME/.settings/Termux/wacli/wacli-server.py > /dev/null 2>&1 < /dev/null
+fi

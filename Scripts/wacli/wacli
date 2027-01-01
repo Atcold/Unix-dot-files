@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# wacli on the Macs: run it on AlfDROID, which holds the one linked WhatsApp device and its store.
+# Each argument is quoted for the remote shell, so `wacli messages search "two words"` arrives whole.
+# A terminal is requested only when this one is interactive, so piped output stays plain.
+tty=()
+[ -t 0 ] && [ -t 1 ] && tty=(-t)
+exec ssh -q "${tty[@]}" alfdroid .local/bin/wacli "$(printf '%q ' "$@")"

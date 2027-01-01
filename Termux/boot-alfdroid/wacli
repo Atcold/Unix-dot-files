@@ -1,0 +1,16 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# status: wacli | wacli sync | - | WhatsApp sync for the Macs and Muse
+# Run by Termux:Boot when the phone starts: keep ~/.wacli in step with WhatsApp.
+# Quiet presence keeps AlfPHONE getting its notifications; the store stops growing at 2 GB.
+# wacli reconnects by itself; if it exits anyway, the loop starts it again after a minute.
+termux-wake-lock
+LOG="$HOME/.local/share/wacli/sync.log"
+mkdir -p "$(dirname "$LOG")"
+if ! pgrep -f "wacli sync" > /dev/null; then
+    while true; do
+        "$HOME/.local/bin/wacli" sync --follow --presence-mode quiet \
+            --max-reconnect 0 --stale-threshold 90s --max-db-size 2GB >>"$LOG" 2>&1 < /dev/null
+        echo "$(date '+%F %T') sync exited with $?" >>"$LOG"
+        sleep 60
+    done
+fi
