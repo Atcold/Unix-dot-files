@@ -115,3 +115,10 @@ source "$HOME/.settings/Scripts/para/task-completion.bash"   # Tab after task's 
 # gog keeps its Google tokens in its own encrypted file; the password lives in the keychain, read by Apple's security tool
 export GOG_KEYRING_BACKEND=file
 export GOG_KEYRING_PASSWORD="$(security find-generic-password -s gog-keyring -w 2>/dev/null)"
+
+# Message Anacleto, my Muse agent, from the personal account: send-to-anacleto "subject" < body
+# The address stays private, in ~/.config/anacleto/address, which Dropbox mirrors to both Macs.
+send-to-anacleto() {
+    gog --client personal --account alfredo.canziani@gmail.com gmail send \
+        --to "$(cat ~/.config/anacleto/address)" --subject "$1" --body-file -
+}
