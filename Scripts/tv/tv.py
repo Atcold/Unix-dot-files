@@ -59,8 +59,10 @@ JELLYFIN_KEY = os.environ.get("TV_JELLYFIN_API_KEY", _CFG.get("TV_JELLYFIN_API_K
 TOKEN_FILE = pathlib.Path(os.environ.get("TV_TOKEN_FILE", _CFG.get("GAZZETTINO_TV_TOKEN_FILE", _XDG / "gazzettino" / "tv-token.txt")))
 CLIENT_NAME = base64.b64encode(b"gazzettino").decode()
 
+CACHE_DIR = pathlib.Path(os.environ.get("TV_CACHE_DIR", _CFG.get("TV_CACHE_DIR", pathlib.Path.home() / ".local" / "share" / "tv" / "cache")))
+
 LOCK = threading.Lock()
-STATE = {"item": None, "upstream": None, "since": None}
+STATE = {"item": None, "upstream": None, "local": None, "since": None}
 
 
 def log(msg):
@@ -236,12 +238,48 @@ class RelayHandler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def _serve_local(self, path, method):
+        size = path.stat().st_size
+        start, end, status = 0, size - 1, 200
+        rng = self.headers.get("Range")
+        if rng and rng.startswith("bytes="):
+            s_part, _, e_part = rng[6:].partition("-")
+            if s_part:
+                start = int(s_part)
+            if e_part:
+                end = int(e_part)
+            status = 206
+        length = end - start + 1
+        self.send_response(status)
+        self.send_header("Content-Type", "video/x-matroska")
+        self.send_header("Content-Length", str(length))
+        self.send_header("Accept-Ranges", "bytes")
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("transferMode.dlna.org", "Streaming")
+        self.end_headers()
+        if method == "GET":
+            with open(path, "rb") as f:
+                f.seek(start)
+                left = length
+                while left > 0 and (chunk := f.read(min(65536, left))):
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+
     def _proxy(self, method):
         if not self.path.startswith("/video.mkv"):
             self.send_error(404)
             return
         with LOCK:
             upstream = STATE["upstream"]
+            local = STATE["local"]
+        if local and local.exists():
+            log(f"relay-local {self.client_address[0]} {method} {local.name} {self.headers.get('Range', '')}")
+            try:
+                self._serve_local(local, method)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
         if not upstream:
             self.send_error(404, "nothing queued")
             return
@@ -316,20 +354,22 @@ class APIHandler(BaseHTTPRequestHandler):
                 item = pick_item(body)
                 title = format_title(item)
                 upstream = f"{JELLYFIN_URL}/Videos/{item['id']}/stream.mkv?static=true"
+                local = CACHE_DIR / f"{item['id']}.mkv"
                 media_url = f"http://{LAN_IP}:{RELAY_PORT}/video.mkv"
                 with LOCK:
                     STATE["item"] = {"id": item["id"], "title": title}
                     STATE["upstream"] = upstream
+                    STATE["local"] = local if local.exists() else None
                     STATE["since"] = dt.datetime.now().isoformat(timespec="seconds")
                 ensure_tv_awake()
                 if body.get("volume") is not None:
                     dlna_set_volume(TV_IP, max(0, min(100, int(body["volume"]))))
                 dlna_play(TV_IP, media_url, title, "video/x-matroska")
-                self._send_json(200, {"playing": title, "id": item["id"]})
+                self._send_json(200, {"playing": title, "id": item["id"], "cached": local.exists()})
             elif self.path == "/stop":
                 dlna_stop(TV_IP)
                 with LOCK:
-                    STATE["item"] = STATE["upstream"] = STATE["since"] = None
+                    STATE["item"] = STATE["upstream"] = STATE["local"] = STATE["since"] = None
                 self._send_json(200, {"stopped": True})
             elif self.path == "/volume":
                 if "volume" not in body:
@@ -342,7 +382,7 @@ class APIHandler(BaseHTTPRequestHandler):
                 except Exception as exc:
                     log(f"stop before off err={exc}")
                 with LOCK:
-                    STATE["item"] = STATE["upstream"] = STATE["since"] = None
+                    STATE["item"] = STATE["upstream"] = STATE["local"] = STATE["since"] = None
                 asyncio.run(send_key("KEY_POWER"))
                 self._send_json(200, {"off": True})
             else:
