@@ -32,10 +32,10 @@ SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 
 
 def load_config():
-    """Read key=value settings from ~/.config/tv/config, falling back to ~/.config/gazzettino/config."""
+    """Read key=value settings from ~/.config/tv/config, falling back to ~/.config/radiosveglia/config."""
     cfg = {}
     xdg = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", pathlib.Path.home() / ".config"))
-    for name in ("gazzettino", "tv"):
+    for name in ("radiosveglia", "tv"):
         path = xdg / name / "config"
         if path.exists():
             for line in path.read_text().splitlines():
@@ -48,15 +48,16 @@ def load_config():
 
 _CFG = load_config()
 _XDG = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", pathlib.Path.home() / ".config"))
-TV_IP = os.environ.get("TV_IP", _CFG.get("TV_IP", _CFG.get("GAZZETTINO_TV_IP", "192.0.2.20")))
-TV_MAC = os.environ.get("TV_MAC", _CFG.get("TV_MAC", _CFG.get("GAZZETTINO_TV_MAC", "00:00:5E:00:53:00")))
-TV_BROADCAST = os.environ.get("TV_BROADCAST", _CFG.get("TV_BROADCAST", _CFG.get("GAZZETTINO_TV_BROADCAST", "192.0.2.255")))
-LAN_IP = os.environ.get("TV_LAN_IP", _CFG.get("TV_LAN_IP", _CFG.get("GAZZETTINO_LAN_IP", "192.0.2.1")))
+TV_IP = os.environ.get("TV_IP", _CFG.get("TV_IP", _CFG.get("RADIOSVEGLIA_TV_IP", "192.0.2.20")))
+TV_MAC = os.environ.get("TV_MAC", _CFG.get("TV_MAC", _CFG.get("RADIOSVEGLIA_TV_MAC", "00:00:5E:00:53:00")))
+TV_BROADCAST = os.environ.get("TV_BROADCAST", _CFG.get("TV_BROADCAST", _CFG.get("RADIOSVEGLIA_TV_BROADCAST", "192.0.2.255")))
+LAN_IP = os.environ.get("TV_LAN_IP", _CFG.get("TV_LAN_IP", _CFG.get("RADIOSVEGLIA_LAN_IP", "192.0.2.1")))
 API_PORT = int(os.environ.get("TV_PORT", _CFG.get("TV_PORT", "8091")))
 RELAY_PORT = int(os.environ.get("TV_RELAY_PORT", _CFG.get("TV_RELAY_PORT", "8096")))
 JELLYFIN_URL = os.environ.get("TV_JELLYFIN_URL", _CFG.get("TV_JELLYFIN_URL", "http://198.51.100.10:8096")).rstrip("/")
 JELLYFIN_KEY = os.environ.get("TV_JELLYFIN_API_KEY", _CFG.get("TV_JELLYFIN_API_KEY", ""))
-TOKEN_FILE = pathlib.Path(os.environ.get("TV_TOKEN_FILE", _CFG.get("GAZZETTINO_TV_TOKEN_FILE", _XDG / "gazzettino" / "tv-token.txt")))
+TOKEN_FILE = pathlib.Path(os.environ.get("TV_TOKEN_FILE", _CFG.get("RADIOSVEGLIA_TV_TOKEN_FILE", _XDG / "radiosveglia" / "tv-token.txt")))
+# The TV approved this remote under this name; a new name asks for approval again on the TV.
 CLIENT_NAME = base64.b64encode(b"gazzettino").decode()
 
 CACHE_DIR = pathlib.Path(os.environ.get("TV_CACHE_DIR", _CFG.get("TV_CACHE_DIR", pathlib.Path.home() / ".local" / "share" / "tv" / "cache")))

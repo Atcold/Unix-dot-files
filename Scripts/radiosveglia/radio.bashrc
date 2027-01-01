@@ -1,10 +1,10 @@
 # Rai FVG regional radio on a Google Home / Cast speaker.
-# Configure MINI_IP and MINI_NAME in ~/.config/gazzettino/config or environment.
-[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/gazzettino/config" ] && . "${XDG_CONFIG_HOME:-$HOME/.config}/gazzettino/config"
-mini="${GAZZETTINO_MINI_IP:-192.0.2.10}"
-mini_name="${GAZZETTINO_MINI_NAME:-Bedroom Speaker}"
+# Configure MINI_IP and MINI_NAME in ~/.config/radiosveglia/config or environment.
+[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/radiosveglia/config" ] && . "${XDG_CONFIG_HOME:-$HOME/.config}/radiosveglia/config"
+mini="${RADIOSVEGLIA_MINI_IP:-192.0.2.10}"
+mini_name="${RADIOSVEGLIA_MINI_NAME:-Bedroom Speaker}"
 gazzettino_relinker='https://mediapolis.rai.it/relinker/relinkerServlet.htm?cont=1330078&output=7'
-gazzettino_fallback="${GAZZETTINO_FALLBACK_URL:-}"
+gazzettino_fallback="${RADIOSVEGLIA_FALLBACK_URL:-}"
 
 # Resolve the live HLS URL from Rai's relinker so CDN or token changes do not break playback.
 _gazzettino_url() {

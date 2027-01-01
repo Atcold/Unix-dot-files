@@ -19,7 +19,7 @@ RELINKER = "https://mediapolis.rai.it/relinker/relinkerServlet.htm?cont=1330078&
 
 def load_config():
     cfg = {}
-    path = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", pathlib.Path.home() / ".config")) / "gazzettino" / "config"
+    path = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", pathlib.Path.home() / ".config")) / "radiosveglia" / "config"
     if path.exists():
         for line in path.read_text().splitlines():
             line = line.strip()
@@ -30,9 +30,9 @@ def load_config():
 
 
 _CFG = load_config()
-TV_IP = os.environ.get("GAZZETTINO_TV_IP", _CFG.get("GAZZETTINO_TV_IP", "192.0.2.20"))
-LAN_IP = os.environ.get("GAZZETTINO_LAN_IP", _CFG.get("GAZZETTINO_LAN_IP", "192.0.2.1"))
-PORT = int(os.environ.get("GAZZETTINO_RELAY_PORT", _CFG.get("GAZZETTINO_RELAY_PORT", "8765")))
+TV_IP = os.environ.get("RADIOSVEGLIA_TV_IP", _CFG.get("RADIOSVEGLIA_TV_IP", "192.0.2.20"))
+LAN_IP = os.environ.get("RADIOSVEGLIA_LAN_IP", _CFG.get("RADIOSVEGLIA_LAN_IP", "192.0.2.1"))
+PORT = int(os.environ.get("RADIOSVEGLIA_RELAY_PORT", _CFG.get("RADIOSVEGLIA_RELAY_PORT", "8765")))
 TV_CTRL = f"http://{TV_IP}:9197/upnp/control/AVTransport1"
 STREAM_URL = f"http://{LAN_IP}:{PORT}/gazzettino.mp3"
 

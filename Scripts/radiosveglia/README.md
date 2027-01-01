@@ -1,4 +1,4 @@
-# Gazzettino FVG
+# Radiosveglia
 
 Plays the Rai Friuli Venezia Giulia regional radio news (GR Regionale) on a Google Cast speaker and on a Samsung Tizen TV.
 
@@ -12,16 +12,16 @@ Plays the Rai Friuli Venezia Giulia regional radio news (GR Regionale) on a Goog
 
 ## Configuration
 
-Put local device details in `~/.config/gazzettino/config` (untracked):
+Put local device details in `~/.config/radiosveglia/config` (untracked):
 
 ```sh
-GAZZETTINO_MINI_IP=192.0.2.10
-GAZZETTINO_MINI_NAME="Bedroom Speaker"
-GAZZETTINO_TV_IP=192.0.2.20
-GAZZETTINO_TV_MAC=00:00:5E:00:53:00
-GAZZETTINO_TV_BROADCAST=192.0.2.255
-GAZZETTINO_LAN_IP=192.0.2.1
-GAZZETTINO_RELAY_PORT=8765
+RADIOSVEGLIA_MINI_IP=192.0.2.10
+RADIOSVEGLIA_MINI_NAME="Bedroom Speaker"
+RADIOSVEGLIA_TV_IP=192.0.2.20
+RADIOSVEGLIA_TV_MAC=00:00:5E:00:53:00
+RADIOSVEGLIA_TV_BROADCAST=192.0.2.255
+RADIOSVEGLIA_LAN_IP=192.0.2.1
+RADIOSVEGLIA_RELAY_PORT=8765
 ```
 
 ## Usage

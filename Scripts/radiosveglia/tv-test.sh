@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -e
 dir="$(dirname "$0")"
-cfg="${XDG_CONFIG_HOME:-$HOME/.config}/gazzettino/config"
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}/radiosveglia/config"
 [ -f "$cfg" ] && . "$cfg"
-tv_ip="${GAZZETTINO_TV_IP:-192.0.2.20}"
+tv_ip="${RADIOSVEGLIA_TV_IP:-192.0.2.20}"
 duration="${1:-20}"
 
 echo "[1/4] Sending Wake-on-LAN..."

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gazzettino FVG scheduler, Cast/TV controller, and HTTP API for Muse."""
+"""Radiosveglia: scheduler, Cast/TV controller, and HTTP API for Muse; plays the Rai FVG gazzettino."""
 
 import datetime as dt
 import html
@@ -18,8 +18,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 RELINKER = "https://mediapolis.rai.it/relinker/relinkerServlet.htm?cont=1330078&output=7"
 VALID_TARGETS = ("mini", "tv", "both", "none")
 
-CONFIG_DIR = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", pathlib.Path.home() / ".config")) / "gazzettino"
-DATA_DIR = pathlib.Path(os.environ.get("XDG_DATA_HOME", pathlib.Path.home() / ".local/share")) / "gazzettino"
+CONFIG_DIR = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", pathlib.Path.home() / ".config")) / "radiosveglia"
+DATA_DIR = pathlib.Path(os.environ.get("XDG_DATA_HOME", pathlib.Path.home() / ".local/share")) / "radiosveglia"
 STATE_FILE = DATA_DIR / "state.json"
 LOG_FILE = DATA_DIR / "service.log"
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
@@ -38,12 +38,12 @@ def load_config():
 
 
 CFG = load_config()
-MINI_IP = os.environ.get("GAZZETTINO_MINI_IP", CFG.get("GAZZETTINO_MINI_IP", "192.0.2.10"))
-MINI_NAME = os.environ.get("GAZZETTINO_MINI_NAME", CFG.get("GAZZETTINO_MINI_NAME", "Bedroom Speaker"))
-TV_IP = os.environ.get("GAZZETTINO_TV_IP", CFG.get("GAZZETTINO_TV_IP", "192.0.2.20"))
-LAN_IP = os.environ.get("GAZZETTINO_LAN_IP", CFG.get("GAZZETTINO_LAN_IP", "192.0.2.1"))
-RELAY_PORT = int(os.environ.get("GAZZETTINO_RELAY_PORT", CFG.get("GAZZETTINO_RELAY_PORT", "8765")))
-API_PORT = int(os.environ.get("GAZZETTINO_API_PORT", CFG.get("GAZZETTINO_API_PORT", "8090")))
+MINI_IP = os.environ.get("RADIOSVEGLIA_MINI_IP", CFG.get("RADIOSVEGLIA_MINI_IP", "192.0.2.10"))
+MINI_NAME = os.environ.get("RADIOSVEGLIA_MINI_NAME", CFG.get("RADIOSVEGLIA_MINI_NAME", "Bedroom Speaker"))
+TV_IP = os.environ.get("RADIOSVEGLIA_TV_IP", CFG.get("RADIOSVEGLIA_TV_IP", "192.0.2.20"))
+LAN_IP = os.environ.get("RADIOSVEGLIA_LAN_IP", CFG.get("RADIOSVEGLIA_LAN_IP", "192.0.2.1"))
+RELAY_PORT = int(os.environ.get("RADIOSVEGLIA_RELAY_PORT", CFG.get("RADIOSVEGLIA_RELAY_PORT", "8765")))
+API_PORT = int(os.environ.get("RADIOSVEGLIA_API_PORT", CFG.get("RADIOSVEGLIA_API_PORT", "8090")))
 TV_CTRL = f"http://{TV_IP}:9197/upnp/control/AVTransport1"
 TV_RENDER_CTRL = f"http://{TV_IP}:9197/upnp/control/RenderingControl1"
 RELAY_URL = f"http://{LAN_IP}:{RELAY_PORT}/gazzettino.mp3"
@@ -707,8 +707,8 @@ if __name__ == "__main__":
     ensure_relay()
     threading.Thread(target=scheduler_loop, daemon=True).start()
     server = ThreadingHTTPServer(("0.0.0.0", API_PORT), APIHandler)
-    log(f"gazzettino service listening on 0.0.0.0:{API_PORT} (relay {RELAY_PORT})")
+    log(f"radiosveglia service listening on 0.0.0.0:{API_PORT} (relay {RELAY_PORT})")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        log("gazzettino service stopped")
+        log("radiosveglia service stopped")

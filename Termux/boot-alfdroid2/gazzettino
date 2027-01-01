@@ -1,5 +1,0 @@
-#!/data/data/com.termux/files/usr/bin/sh
-# status: gazzettino | service.py | 8090 | Gazzettino FVG radiosveglia and Muse API
-termux-wake-lock
-pkill -f "gazzettino/service.py" 2>/dev/null || true
-setsid -f python3 "$HOME/.settings/Scripts/gazzettino/service.py" > /dev/null 2>&1 < /dev/null

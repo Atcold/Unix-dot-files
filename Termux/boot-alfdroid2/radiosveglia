@@ -1,0 +1,5 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# status: radiosveglia | service.py | 8090 | Radiosveglia (Rai FVG gazzettino) and Muse API
+termux-wake-lock
+pkill -f "radiosveglia/service.py" 2>/dev/null || true
+setsid -f python3 "$HOME/.settings/Scripts/radiosveglia/service.py" > /dev/null 2>&1 < /dev/null
