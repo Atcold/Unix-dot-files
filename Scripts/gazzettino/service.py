@@ -108,11 +108,34 @@ def save_state(state):
 STATE = load_state()
 
 
-def schedule_for_dow(isoweekday):
-    if isoweekday == 6:
-        return ["07:19", "12:29", "14:29", "18:29"]
-    if isoweekday == 7:
+def _easter_sunday(year):
+    """Gregorian Easter Sunday via the anonymous Meeus/Jones/Butcher algorithm."""
+    a = year % 19
+    b, c = divmod(year, 100)
+    d, e = divmod(b, 4)
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = divmod(c, 4)
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    month, day = divmod(h + l - 7 * m + 114, 31)
+    return dt.date(year, month, day + 1)
+
+
+def is_italian_holiday(day):
+    fixed = {(1, 1), (1, 6), (4, 25), (5, 1), (6, 2), (8, 15), (11, 1), (12, 8), (12, 25), (12, 26)}
+    if (day.month, day.day) in fixed:
+        return True
+    easter = _easter_sunday(day.year)
+    return day in (easter, easter + dt.timedelta(days=1))
+
+
+def schedule_for_date(day):
+    if day.isoweekday() == 7 or is_italian_holiday(day):
         return ["08:29", "12:14", "18:29"]
+    if day.isoweekday() == 6:
+        return ["07:19", "12:29", "14:29", "18:29"]
     return ["07:19", "12:29", "14:59", "18:29"]
 
 
@@ -131,7 +154,7 @@ def next_broadcast(now=None):
     for offset in range(0, 8):
         day = (now + dt.timedelta(days=offset)).date()
         date_str = day.isoformat()
-        for hhmm in schedule_for_dow(day.isoweekday()):
+        for hhmm in schedule_for_date(day):
             hour, minute = map(int, hhmm.split(":"))
             when = dt.datetime(day.year, day.month, day.day, hour, minute)
             if when > now:
