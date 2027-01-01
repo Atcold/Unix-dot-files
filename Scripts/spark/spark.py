@@ -631,8 +631,10 @@ docker ps -a --format 'P	{{.Names}}	{{.State}}	{{.Status}}	{{.Image}}	{{.Ports}}
 sed 's/^/E /' /proc/sys/net/ipv4/ip_local_port_range
 awk '$4 == "0A" {print "L", $2, $10}' /proc/net/tcp /proc/net/tcp6
 for c in $(docker ps --filter network=host --format '{{.Names}}'); do
-  docker exec "$c" sh -c 'ls -l /proc/[0-9]*/fd 2>/dev/null' |
-    grep -o 'socket:\[[0-9]*\]' | tr -dc '0-9\n' | sort -u | sed "s/^/S $c /"
+  {
+    docker top "$c" -o pid 2>/dev/null | tail -n +2 | while read p; do ls -l "/proc/$p/fd" 2>/dev/null; done
+    docker exec "$c" sh -c 'ls -l /proc/[0-9]*/fd 2>/dev/null'
+  } | grep -o 'socket:\[[0-9]*\]' | tr -dc '0-9\n' | sort -u | sed "s/^/S $c /"
 done
 """
 
@@ -700,12 +702,36 @@ def containers(cfg):
             for name, state, status, image, ports in rows]
 
 
+SERVICE_INFO = {
+    "jellyfin":     ("watch", "movies & TV streaming", "38;2;141;211;199"),   # #8dd3c7
+    "seerr":        ("watch", "movie & TV requests", "38;2;141;211;199"),     # #8dd3c7
+    "radarr":       ("watch", "movies", "38;2;128;177;211"),                  # #80b1d3
+    "sonarr":       ("watch", "TV series", "38;2;128;177;211"),               # #80b1d3
+    "bazarr":       ("watch", "subtitles", "38;2;190;186;218"),               # #bebada
+    "navidrome":    ("music", "music streaming", "38;2;179;222;105"),         # #b3de69
+    "lidarr":       ("music", "music library", "38;2;179;222;105"),           # #b3de69
+    "soularr":      ("music", "Lidarr <-> Soulseek", "38;2;255;255;179"),     # #ffffb3
+    "prowlarr":     ("fetch", "indexers", "38;2;253;180;98"),                 # #fdb462
+    "qbittorrent":  ("fetch", "torrents (via WARP)", "38;2;251;128;114"),     # #fb8072
+    "slskd":        ("fetch", "Soulseek client", "38;2;251;128;114"),         # #fb8072
+    "violarr":      ("fetch", "Italian Torznab API", "38;2;252;205;229"),     # #fccde5
+    "flaresolverr": ("fetch", "Cloudflare helper", "38;2;217;217;217"),       # #d9d9d9
+    "gluetun":      ("fetch", "qBittorrent (via WARP)", "38;2;251;128;114"),  # #fb8072
+}
+GROUP_ORDER = ["watch", "music", "fetch", "other"]
+
+
 def page_url(cfg, known, name, ports):
     """(url, tunnel) for a container's page: its first port at the Spark's tailnet name,
     or, for a [models] service that answers only on the Spark, this machine's end of its
     tunnel, with the (local, remote) pair to open. None when no page can be reached."""
     if not ports:
         return None
+    # Skip BitTorrent peering port 6881 when a WebUI port is also listening
+    if len(ports) > 1:
+        web = [p for p in ports if p.rsplit(":", 1)[1] != "6881"]
+        if web:
+            ports = web
     host, num = ports[0].rsplit(":", 1)
     if host in ("127.0.0.1", "[::1]"):
         tag = known.get(name)
@@ -729,10 +755,27 @@ def open_service(cfg, wanted):
         if not pages:
             print(dim(f"nothing on {cfg['host']} has a page to open"))
             return
-        width = max(len(k) for k, *_ in pages) + 2
-        for key, model, _, (url, _) in pages:
-            print(f"  {bold(key)}{' ' * (width - len(key))}{cyan(url)}" + (dim(f"  {model}") if model else ""))
-        print(dim(f"  {cyan('spark open')} {dim('<name>')} opens one; any part of a name does"))
+        name_w = max(len(k) for k, *_ in pages) + 2
+        pages.sort(key=lambda h: (GROUP_ORDER.index(SERVICE_INFO.get(h[0], ("other", "", ""))[0]), h[0]))
+        prefix = f"http://{cfg['host']}"
+        labels = [
+            url[len(prefix):] if url.startswith(prefix + ":") else url
+            for *_, (url, _) in pages
+        ]
+        port_w = max(len(l) for l in labels) + 2
+        if any(l.startswith(":") for l in labels):
+            print(dim(f"  {prefix}:<port>\n"))
+        prev_group = None
+        for (key, model, _, _), label in zip(pages, labels):
+            group, desc, color = SERVICE_INFO.get(key, ("other", model, "1"))
+            if group != prev_group:
+                if prev_group is not None:
+                    print()
+                print(dim(f"  {group.capitalize()}"))
+            prev_group = group
+            note = desc or model
+            print(f"    {c(key, '1', color)}{' ' * (name_w - len(key))}{cyan(label)}{' ' * (port_w - len(label))}" + (dim(note) if note else ""))
+        print(dim(f"\n  {cyan('spark open')} {dim('<name>')} opens one; any part of a name does"))
         return
     w = wanted.lower()
     hits = [h for h in pages if w == h[0].lower()] or \
