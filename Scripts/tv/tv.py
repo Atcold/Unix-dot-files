@@ -164,6 +164,61 @@ def dlna_stop(tv_ip):
     return soap(tv_ip, "/upnp/control/AVTransport1", "urn:schemas-upnp-org:service:AVTransport:1", "Stop", "<InstanceID>0</InstanceID>")
 
 
+def dlna_pause(tv_ip):
+    return soap(tv_ip, "/upnp/control/AVTransport1", "urn:schemas-upnp-org:service:AVTransport:1", "Pause", "<InstanceID>0</InstanceID>")
+
+
+def dlna_resume(tv_ip):
+    return soap(tv_ip, "/upnp/control/AVTransport1", "urn:schemas-upnp-org:service:AVTransport:1", "Play", "<InstanceID>0</InstanceID><Speed>1</Speed>")
+
+
+def dlna_position(tv_ip):
+    svc = "urn:schemas-upnp-org:service:AVTransport:1"
+    xml = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
+        's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
+        f'<s:Body><u:GetPositionInfo xmlns:u="{svc}"><InstanceID>0</InstanceID></u:GetPositionInfo></s:Body>'
+        "</s:Envelope>"
+    ).encode()
+    req = urllib.request.Request(
+        f"http://{tv_ip}:9197/upnp/control/AVTransport1",
+        data=xml,
+        headers={"Content-Type": 'text/xml; charset="utf-8"', "SOAPAction": f'"{svc}#GetPositionInfo"'},
+    )
+    import re
+
+    with urllib.request.urlopen(req, timeout=5) as r:
+        txt = r.read().decode()
+    rel = re.search(r"<RelTime>([^<]+)</RelTime>", txt)
+    dur = re.search(r"<TrackDuration>([^<]+)</TrackDuration>", txt)
+    return rel.group(1) if rel else None, dur.group(1) if dur else None
+
+
+def _parse_hms(s):
+    parts = [float(p) for p in s.strip().split(":")]
+    while len(parts) < 3:
+        parts.insert(0, 0.0)
+    return parts[0] * 3600 + parts[1] * 60 + parts[2]
+
+
+def _fmt_hms(sec):
+    sec = max(0, int(sec))
+    h, rem = divmod(sec, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h:02d}:{m:02d}:{s:02d}"
+
+
+def dlna_seek(tv_ip, target_sec):
+    return soap(
+        tv_ip,
+        "/upnp/control/AVTransport1",
+        "urn:schemas-upnp-org:service:AVTransport:1",
+        "Seek",
+        f"<InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>{_fmt_hms(target_sec)}</Target>",
+    )
+
+
 def dlna_set_volume(tv_ip, volume):
     return soap(
         tv_ip,
@@ -335,8 +390,15 @@ class APIHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/status":
             with LOCK:
-                data = {"tv_online": tv_online(), "playing": STATE["item"], "since": STATE["since"]}
-            return self._send_json(200, data)
+                item, since = STATE["item"], STATE["since"]
+            online = tv_online()
+            pos = dur = None
+            if online:
+                try:
+                    pos, dur = dlna_position(TV_IP)
+                except Exception:
+                    pass
+            return self._send_json(200, {"tv_online": online, "playing": item, "since": since, "position": pos, "duration": dur})
         if parsed.path == "/library":
             q = urllib.parse.parse_qs(parsed.query).get("q", [None])[0]
             try:
@@ -366,6 +428,26 @@ class APIHandler(BaseHTTPRequestHandler):
                     dlna_set_volume(TV_IP, max(0, min(100, int(body["volume"]))))
                 dlna_play(TV_IP, media_url, title, "video/x-matroska")
                 self._send_json(200, {"playing": title, "id": item["id"], "cached": local.exists()})
+            elif self.path == "/pause":
+                self._send_json(200, {"paused": True, "status": dlna_pause(TV_IP)})
+            elif self.path == "/resume":
+                self._send_json(200, {"resumed": True, "status": dlna_resume(TV_IP)})
+            elif self.path == "/seek":
+                if "to" in body:
+                    target = _parse_hms(str(body["to"]))
+                elif "delta" in body:
+                    rel, _ = dlna_position(TV_IP)
+                    target = (_parse_hms(rel) if rel else 0) + float(body["delta"])
+                else:
+                    raise ValueError("provide 'to' (HH:MM:SS) or 'delta' (seconds)")
+                status = dlna_seek(TV_IP, target)
+                self._send_json(200, {"target": _fmt_hms(target), "status": status})
+            elif self.path == "/key":
+                key = body.get("key")
+                if not key:
+                    raise ValueError("key is required (e.g. KEY_CAPTION, KEY_SUBTITLE)")
+                asyncio.run(send_key(key))
+                self._send_json(200, {"key": key})
             elif self.path == "/stop":
                 dlna_stop(TV_IP)
                 with LOCK:
@@ -425,6 +507,24 @@ def main():
         asyncio.run(send_key("KEY_POWER"))
     elif cmd == "stop":
         print("Stop:", dlna_stop(TV_IP))
+    elif cmd == "pause":
+        print("Pause:", dlna_pause(TV_IP))
+    elif cmd == "resume":
+        print("Resume:", dlna_resume(TV_IP))
+    elif cmd == "seek":
+        if not rest:
+            sys.exit("Usage: tv seek <delta-seconds | HH:MM:SS>")
+        val = rest[0]
+        if ":" in val:
+            t = _parse_hms(val)
+        else:
+            rel, _ = dlna_position(TV_IP)
+            t = (_parse_hms(rel) if rel else 0) + float(val)
+        print("Seek:", _fmt_hms(t), dlna_seek(TV_IP, t))
+    elif cmd == "key":
+        if not rest:
+            sys.exit("Usage: tv key <KEY_NAME>")
+        asyncio.run(send_key(rest[0]))
     elif cmd == "volume":
         if not rest:
             sys.exit("Usage: tv volume <0-100>")
