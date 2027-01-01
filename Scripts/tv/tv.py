@@ -137,6 +137,11 @@ def soap(tv_ip, path, service, action, body, timeout=8):
 
 def dlna_play(tv_ip, media_url, title, mime, upnp_class="object.item.videoItem"):
     svc = "urn:schemas-upnp-org:service:AVTransport:1"
+    features = (
+        "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
+        if upnp_class == "object.item.videoItem"
+        else "*"
+    )
     meta = html.escape(
         '<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" '
         'xmlns:dc="http://purl.org/dc/elements/1.1/" '
@@ -144,7 +149,7 @@ def dlna_play(tv_ip, media_url, title, mime, upnp_class="object.item.videoItem")
         '<item id="0" parentID="-1" restricted="1">'
         f"<dc:title>{html.escape(title)}</dc:title>"
         f"<upnp:class>{upnp_class}</upnp:class>"
-        f'<res protocolInfo="http-get:*:{mime}:*">{html.escape(media_url)}</res>'
+        f'<res protocolInfo="http-get:*:{mime}:{features}">{html.escape(media_url)}</res>'
         "</item></DIDL-Lite>"
     )
     s1 = soap(
@@ -312,6 +317,7 @@ class RelayHandler(BaseHTTPRequestHandler):
         if status == 206:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         self.send_header("transferMode.dlna.org", "Streaming")
+        self.send_header("contentFeatures.dlna.org", "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000")
         self.end_headers()
         if method == "GET":
             with open(path, "rb") as f:
