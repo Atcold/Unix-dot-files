@@ -6,6 +6,7 @@ import html
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import threading
@@ -44,10 +45,12 @@ LAN_IP = os.environ.get("GAZZETTINO_LAN_IP", CFG.get("GAZZETTINO_LAN_IP", "192.0
 RELAY_PORT = int(os.environ.get("GAZZETTINO_RELAY_PORT", CFG.get("GAZZETTINO_RELAY_PORT", "8765")))
 API_PORT = int(os.environ.get("GAZZETTINO_API_PORT", CFG.get("GAZZETTINO_API_PORT", "8090")))
 TV_CTRL = f"http://{TV_IP}:9197/upnp/control/AVTransport1"
+TV_RENDER_CTRL = f"http://{TV_IP}:9197/upnp/control/RenderingControl1"
 RELAY_URL = f"http://{LAN_IP}:{RELAY_PORT}/gazzettino.mp3"
 
 DEFAULT_STATE = {
     "default_volume": 40,
+    "default_tv_volume": None,
     "duration_min": 30,
     "default_targets": {
         "07:19": "mini",
@@ -202,8 +205,7 @@ def mini_stop():
             log(f"mini_stop dev={dev} exc={exc}")
 
 
-def tv_dlna_soap(action, body):
-    svc = "urn:schemas-upnp-org:service:AVTransport:1"
+def tv_dlna_soap(action, body, ctrl=TV_CTRL, svc="urn:schemas-upnp-org:service:AVTransport:1"):
     xml = (
         '<?xml version="1.0" encoding="utf-8"?>'
         '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
@@ -212,7 +214,7 @@ def tv_dlna_soap(action, body):
         "</s:Envelope>"
     ).encode()
     req = urllib.request.Request(
-        TV_CTRL,
+        ctrl,
         data=xml,
         headers={
             "Content-Type": 'text/xml; charset="utf-8"',
@@ -220,7 +222,48 @@ def tv_dlna_soap(action, body):
         },
     )
     with urllib.request.urlopen(req, timeout=8) as r:
+        resp = r.read().decode(errors="replace")
         log(f"tv_dlna {action}: {r.status}")
+        return resp
+
+
+def tv_get_volume():
+    try:
+        resp = tv_dlna_soap(
+            "GetVolume",
+            "<InstanceID>0</InstanceID><Channel>Master</Channel>",
+            ctrl=TV_RENDER_CTRL,
+            svc="urn:schemas-upnp-org:service:RenderingControl:1",
+        )
+        m = re.search(r"<CurrentVolume>(\d+)</CurrentVolume>", resp)
+        return int(m.group(1)) if m else None
+    except Exception:
+        return None
+
+
+def tv_set_volume(volume):
+    vol = max(0, min(100, int(volume)))
+    tv_dlna_soap(
+        "SetVolume",
+        f"<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>{vol}</DesiredVolume>",
+        ctrl=TV_RENDER_CTRL,
+        svc="urn:schemas-upnp-org:service:RenderingControl:1",
+    )
+    log(f"tv_set_volume {vol}")
+    return vol
+
+
+def mini_set_volume(volume):
+    vol = max(0, min(100, int(volume)))
+    for dev in (MINI_IP, MINI_NAME):
+        try:
+            res = run_catt(["-d", dev, "volume", str(vol)], timeout=12)
+            if res.returncode == 0:
+                log(f"mini_set_volume {vol} dev={dev}")
+                return vol
+        except Exception as exc:
+            log(f"mini_set_volume dev={dev} exc={exc}")
+    raise RuntimeError("Failed to set Mini volume")
 
 
 def tv_online():
@@ -293,7 +336,7 @@ def ensure_relay():
         log(f"relay started on {RELAY_URL}")
 
 
-def tv_play():
+def tv_play(tv_volume=None):
     ensure_relay()
     if not tv_online():
         subprocess.run([sys.executable, str(SCRIPT_DIR / "tv-power.py"), "on"], check=True, timeout=15)
@@ -303,6 +346,8 @@ def tv_play():
             time.sleep(1)
         if not tv_online():
             raise RuntimeError("TV did not come online after Wake-on-LAN")
+    if tv_volume is not None:
+        tv_set_volume(tv_volume)
     meta = html.escape(
         '<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" '
         'xmlns:dc="http://purl.org/dc/elements/1.1/" '
@@ -357,12 +402,13 @@ def schedule_auto_stop(minutes):
         AUTO_STOP_TIMER.start()
 
 
-def start_playback(target, volume=None, duration_min=None, source="api"):
+def start_playback(target, volume=None, tv_volume=None, duration_min=None, source="api"):
     targets = target_list(target)
     if not targets:
         raise ValueError(f"invalid target: {target}")
     with LOCK:
         vol = int(volume if volume is not None else STATE["default_volume"])
+        tv_vol = tv_volume if tv_volume is not None else STATE.get("default_tv_volume")
         dur = int(duration_min if duration_min is not None else STATE["duration_min"])
     errors = {}
     started = []
@@ -373,7 +419,7 @@ def start_playback(target, volume=None, duration_min=None, source="api"):
             if dev == "mini":
                 mini_play(vol)
             elif dev == "tv":
-                tv_play()
+                tv_play(tv_volume=tv_vol)
             started.append(dev)
         except Exception as exc:
             errors[dev] = str(exc)
@@ -510,6 +556,7 @@ class APIHandler(BaseHTTPRequestHandler):
                         else None
                     ),
                     "default_volume": STATE["default_volume"],
+                    "default_tv_volume": STATE.get("default_tv_volume"),
                     "duration_min": STATE["duration_min"],
                     "default_targets": STATE["default_targets"],
                     "overrides": STATE["overrides"],
@@ -517,6 +564,7 @@ class APIHandler(BaseHTTPRequestHandler):
                     "last_run": STATE["last_run"],
                     "last_error": STATE["last_error"],
                     "tv_online": tv_online(),
+                    "tv_volume": tv_get_volume() if tv_online() else None,
                 }
             self._send_json(200, data)
             return
@@ -532,10 +580,37 @@ class APIHandler(BaseHTTPRequestHandler):
                 res = start_playback(
                     body.get("target", "mini"),
                     volume=body.get("volume"),
+                    tv_volume=body.get("tv_volume"),
                     duration_min=body.get("duration_min"),
                     source="api",
                 )
                 self._send_json(200 if not res["errors"] else 502, res)
+            elif self.path == "/volume":
+                if "volume" not in body:
+                    raise ValueError("volume is required (0-100)")
+                vol = max(0, min(100, int(body["volume"])))
+                target = body.get("target", "tv")
+                targets = target_list(target)
+                if not targets:
+                    raise ValueError(f"invalid target: {target}")
+                applied = {}
+                errors = {}
+                for dev in targets:
+                    try:
+                        if dev == "mini":
+                            applied["mini"] = mini_set_volume(vol)
+                        elif dev == "tv":
+                            applied["tv"] = tv_set_volume(vol)
+                    except Exception as exc:
+                        errors[dev] = str(exc)
+                if body.get("default"):
+                    with LOCK:
+                        if "mini" in targets:
+                            STATE["default_volume"] = vol
+                        if "tv" in targets:
+                            STATE["default_tv_volume"] = vol
+                        save_state(STATE)
+                self._send_json(200 if not errors else 502, {"applied": applied, "errors": errors})
             elif self.path == "/stop":
                 res = stop_playback(body.get("target", "both"), power_off_tv=body.get("power_off_tv", False))
                 self._send_json(200, res)
