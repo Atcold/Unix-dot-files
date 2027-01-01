@@ -1,0 +1,8 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# status: tv | tv-service.py | 8091 | Jellyfin-to-TV DLNA API for Muse
+# Run by Termux:Boot when the device starts.
+log_dir="$HOME/.local/share/tv"
+mkdir -p "$log_dir"
+termux-wake-lock 2>/dev/null
+pgrep -f '[t]v-service.py' >/dev/null && exit 0
+nohup python3 "$HOME/.settings/Scripts/tv/tv-service.py" >>"$log_dir/service.log" 2>&1 &
