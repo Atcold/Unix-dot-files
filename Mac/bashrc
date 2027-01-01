@@ -116,9 +116,28 @@ source "$HOME/.settings/Scripts/para/task-completion.bash"   # Tab after task's 
 export GOG_KEYRING_BACKEND=file
 export GOG_KEYRING_PASSWORD="$(security find-generic-password -s gog-keyring -w 2>/dev/null)"
 
-# Message Anacleto, my Muse agent, from the personal account: send-to-anacleto "subject" < body
+# Talk to Anacleto, my Muse agent, from the personal account:
+#   anacleto send "subject" < body   starts a thread
+#   anacleto send < body             replies in the latest thread with Anacleto
+#   anacleto receive                 prints that thread
 # The address stays private, in ~/.config/anacleto/address, which Dropbox mirrors to both Macs.
-send-to-anacleto() {
-    gog --client personal --account alfredo.canziani@gmail.com gmail send \
-        --to "$(cat ~/.config/anacleto/address)" --subject "$1" --body-file -
+anacleto() {
+    local gog=(gog --client personal --account alfredo.canziani@gmail.com gmail)
+    local to addr thread
+    to="$(cat ~/.config/anacleto/address)"
+    addr="$(sed 's/.*<\(.*\)>.*/\1/' <<< "$to")"
+    thread="$("${gog[@]}" search "{from:$addr to:$addr}" --max 1 --json | jq -r '.threads[0].id // empty')"
+    case "$1" in
+        send)
+            if [ -n "$2" ]; then
+                "${gog[@]}" send --to "$to" --subject "$2" --body-file -
+            else
+                "${gog[@]}" send --thread-id "$thread" --to "$to" --body-file -
+            fi ;;
+        receive)
+            "${gog[@]}" thread get "$thread" --full --sanitize-content ;;
+        *)
+            echo 'Usage: anacleto send ["subject"] < body | anacleto receive' >&2
+            return 2 ;;
+    esac
 }
