@@ -12,7 +12,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tv"))
-from dlna import dlna_play as _dlna_play
+from tv import dlna_play as _dlna_play
 
 RELINKER = "https://mediapolis.rai.it/relinker/relinkerServlet.htm?cont=1330078&output=7"
 

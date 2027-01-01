@@ -362,7 +362,7 @@ def ensure_relay():
 def tv_play(tv_volume=None):
     ensure_relay()
     if not tv_online():
-        subprocess.run([sys.executable, str(SCRIPT_DIR.parent / "tv" / "tv-power.py"), "on"], check=True, timeout=15)
+        subprocess.run([sys.executable, str(SCRIPT_DIR.parent / "tv" / "tv.py"), "on"], check=True, timeout=15)
         for _ in range(25):
             if tv_online():
                 break
@@ -397,7 +397,7 @@ def tv_stop(power_off=True):
     if power_off and tv_online():
         try:
             res = subprocess.run(
-                [sys.executable, str(SCRIPT_DIR.parent / "tv" / "tv-power.py"), "off"],
+                [sys.executable, str(SCRIPT_DIR.parent / "tv" / "tv.py"), "off"],
                 capture_output=True,
                 text=True,
                 timeout=25,

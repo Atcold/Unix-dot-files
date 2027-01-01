@@ -1,0 +1,411 @@
+#!/usr/bin/env python3
+"""tv: control a Samsung Tizen TV and play Jellyfin media via DLNA.
+
+Subcommands:
+  tv on                         wake the TV with Wake-on-LAN
+  tv off                        power the TV off over the Tizen WebSocket remote
+  tv status                     show TV online state and what is playing
+  tv library [query]            list or search Jellyfin movies and episodes
+  tv play <query|id> [s e]      play a movie or episode on the TV
+  tv stop                       stop DLNA playback on the TV
+  tv volume <0-100>             set master volume on the TV
+  tv serve                      run the HTTP API (:8091) and LAN relay (:8096)
+"""
+
+import asyncio
+import base64
+import datetime as dt
+import html
+import json
+import os
+import pathlib
+import socket
+import ssl
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
+
+
+def load_config():
+    """Read key=value settings from ~/.config/tv/config, falling back to ~/.config/gazzettino/config."""
+    cfg = {}
+    xdg = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", pathlib.Path.home() / ".config"))
+    for name in ("gazzettino", "tv"):
+        path = xdg / name / "config"
+        if path.exists():
+            for line in path.read_text().splitlines():
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    cfg[k.strip()] = v.strip().strip('"').strip("'")
+    return cfg
+
+
+_CFG = load_config()
+_XDG = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", pathlib.Path.home() / ".config"))
+TV_IP = os.environ.get("TV_IP", _CFG.get("TV_IP", _CFG.get("GAZZETTINO_TV_IP", "192.0.2.20")))
+TV_MAC = os.environ.get("TV_MAC", _CFG.get("TV_MAC", _CFG.get("GAZZETTINO_TV_MAC", "00:00:5E:00:53:00")))
+TV_BROADCAST = os.environ.get("TV_BROADCAST", _CFG.get("TV_BROADCAST", _CFG.get("GAZZETTINO_TV_BROADCAST", "192.0.2.255")))
+LAN_IP = os.environ.get("TV_LAN_IP", _CFG.get("TV_LAN_IP", _CFG.get("GAZZETTINO_LAN_IP", "192.0.2.1")))
+API_PORT = int(os.environ.get("TV_PORT", _CFG.get("TV_PORT", "8091")))
+RELAY_PORT = int(os.environ.get("TV_RELAY_PORT", _CFG.get("TV_RELAY_PORT", "8096")))
+JELLYFIN_URL = os.environ.get("TV_JELLYFIN_URL", _CFG.get("TV_JELLYFIN_URL", "http://198.51.100.10:8096")).rstrip("/")
+JELLYFIN_KEY = os.environ.get("TV_JELLYFIN_API_KEY", _CFG.get("TV_JELLYFIN_API_KEY", ""))
+TOKEN_FILE = pathlib.Path(os.environ.get("TV_TOKEN_FILE", _CFG.get("GAZZETTINO_TV_TOKEN_FILE", _XDG / "gazzettino" / "tv-token.txt")))
+CLIENT_NAME = base64.b64encode(b"gazzettino").decode()
+
+LOCK = threading.Lock()
+STATE = {"item": None, "upstream": None, "since": None}
+
+
+def log(msg):
+    ts = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    print(f"{ts} {msg}", flush=True)
+
+
+def tv_online(timeout=2):
+    try:
+        with socket.create_connection((TV_IP, 9197), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def wol():
+    mac = bytes.fromhex(TV_MAC.replace(":", ""))
+    pkt = b"\xff" * 6 + mac * 16
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    for port in (9, 7):
+        s.sendto(pkt, (TV_BROADCAST, port))
+    s.sendto(pkt, (TV_IP, 9))
+    print(f"WoL sent to {TV_MAC}")
+
+
+async def send_key(key):
+    import websockets
+
+    params = {"name": CLIENT_NAME}
+    if TOKEN_FILE.exists():
+        params["token"] = TOKEN_FILE.read_text().strip()
+    url = f"wss://{TV_IP}:8002/api/v2/channels/samsung.remote.control?{urllib.parse.urlencode(params)}"
+    ctx = ssl._create_unverified_context()
+    print(f"Connecting to {TV_IP}:8002 (approve prompt on TV if shown)...", flush=True)
+    async with websockets.connect(url, ssl=ctx, open_timeout=15) as ws:
+        msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=30))
+        event = msg.get("event")
+        print(f"TV response: {event}", flush=True)
+        token = msg.get("data", {}).get("token")
+        if token:
+            TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+            TOKEN_FILE.write_text(token + "\n")
+            print(f"Saved token to {TOKEN_FILE}", flush=True)
+        if event != "ms.channel.connect":
+            raise RuntimeError(f"Unexpected event: {msg}")
+        payload = {
+            "method": "ms.remote.control",
+            "params": {"Cmd": "Click", "DataOfCmd": key, "Option": "false", "TypeOfRemote": "SendRemoteKey"},
+        }
+        await ws.send(json.dumps(payload))
+        print(f"Sent {key}", flush=True)
+        await asyncio.sleep(0.5)
+
+
+def soap(tv_ip, path, service, action, body, timeout=8):
+    xml = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
+        's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
+        f'<s:Body><u:{action} xmlns:u="{service}">{body}</u:{action}></s:Body>'
+        "</s:Envelope>"
+    ).encode()
+    req = urllib.request.Request(
+        f"http://{tv_ip}:9197{path}",
+        data=xml,
+        headers={"Content-Type": 'text/xml; charset="utf-8"', "SOAPAction": f'"{service}#{action}"'},
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.status
+
+
+def dlna_play(tv_ip, media_url, title, mime, upnp_class="object.item.videoItem"):
+    svc = "urn:schemas-upnp-org:service:AVTransport:1"
+    meta = html.escape(
+        '<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" '
+        'xmlns:dc="http://purl.org/dc/elements/1.1/" '
+        'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">'
+        '<item id="0" parentID="-1" restricted="1">'
+        f"<dc:title>{html.escape(title)}</dc:title>"
+        f"<upnp:class>{upnp_class}</upnp:class>"
+        f'<res protocolInfo="http-get:*:{mime}:*">{html.escape(media_url)}</res>'
+        "</item></DIDL-Lite>"
+    )
+    s1 = soap(
+        tv_ip,
+        "/upnp/control/AVTransport1",
+        svc,
+        "SetAVTransportURI",
+        f"<InstanceID>0</InstanceID><CurrentURI>{html.escape(media_url)}</CurrentURI>"
+        f"<CurrentURIMetaData>{meta}</CurrentURIMetaData>",
+    )
+    print(f"[DLNA] SetAVTransportURI: {s1}", flush=True)
+    s2 = soap(tv_ip, "/upnp/control/AVTransport1", svc, "Play", "<InstanceID>0</InstanceID><Speed>1</Speed>")
+    print(f"[DLNA] Play: {s2}", flush=True)
+
+
+def dlna_stop(tv_ip):
+    return soap(tv_ip, "/upnp/control/AVTransport1", "urn:schemas-upnp-org:service:AVTransport:1", "Stop", "<InstanceID>0</InstanceID>")
+
+
+def dlna_set_volume(tv_ip, volume):
+    return soap(
+        tv_ip,
+        "/upnp/control/RenderingControl1",
+        "urn:schemas-upnp-org:service:RenderingControl:1",
+        "SetVolume",
+        f"<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>{int(volume)}</DesiredVolume>",
+    )
+
+
+def jellyfin_items(query=None):
+    params = {
+        "Recursive": "true",
+        "IncludeItemTypes": "Movie,Episode",
+        "Fields": "SeriesName,ParentIndexNumber,IndexNumber",
+        "SortBy": "SeriesName,ParentIndexNumber,IndexNumber,SortName",
+    }
+    url = f"{JELLYFIN_URL}/Items?{urllib.parse.urlencode(params)}"
+    headers = {"Authorization": f'MediaBrowser Token="{JELLYFIN_KEY}"'} if JELLYFIN_KEY else {}
+    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=10) as r:
+        data = json.loads(r.read().decode())
+    items = []
+    q = (query or "").strip().lower()
+    for x in data.get("Items", []):
+        rec = {
+            "id": x["Id"],
+            "type": x.get("Type"),
+            "series": x.get("SeriesName"),
+            "season": x.get("ParentIndexNumber"),
+            "episode": x.get("IndexNumber"),
+            "title": x.get("Name"),
+        }
+        hay = " ".join(str(v) for v in (rec["series"], rec["title"], rec["id"]) if v).lower()
+        if not q or q in hay:
+            items.append(rec)
+    return items
+
+
+def format_title(item):
+    if item.get("type") == "Episode" and item.get("series"):
+        return f"{item['series']} S{item.get('season') or 0:02d}E{item.get('episode') or 0:02d} - {item.get('title') or ''}".strip(" -")
+    return item.get("title") or item["id"]
+
+
+def ensure_tv_awake():
+    if tv_online():
+        return
+    wol()
+    for _ in range(25):
+        if tv_online():
+            return
+        time.sleep(1)
+    raise RuntimeError("TV did not come online after Wake-on-LAN")
+
+
+def pick_item(body):
+    item_id = body.get("id")
+    items = jellyfin_items(body.get("query"))
+    if item_id:
+        match = [i for i in items if i["id"].lower() == item_id.lower()]
+        return match[0] if match else {"id": item_id, "title": body.get("title") or item_id}
+    if body.get("season") is not None:
+        items = [i for i in items if i.get("season") == int(body["season"])]
+    if body.get("episode") is not None:
+        items = [i for i in items if i.get("episode") == int(body["episode"])]
+    if not items:
+        raise ValueError("no matching item found in Jellyfin")
+    return items[0]
+
+
+class RelayHandler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def _proxy(self, method):
+        if not self.path.startswith("/video.mkv"):
+            self.send_error(404)
+            return
+        with LOCK:
+            upstream = STATE["upstream"]
+        if not upstream:
+            self.send_error(404, "nothing queued")
+            return
+        headers = {"Range": self.headers["Range"]} if "Range" in self.headers else {}
+        log(f"relay {self.client_address[0]} {method} {self.path} {headers}")
+        try:
+            with urllib.request.urlopen(urllib.request.Request(upstream, headers=headers, method=method), timeout=15) as up:
+                self.send_response(up.status)
+                for h in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"):
+                    v = up.headers.get(h)
+                    if v:
+                        self.send_header(h, v)
+                self.send_header("transferMode.dlna.org", "Streaming")
+                self.end_headers()
+                if method == "GET":
+                    while chunk := up.read(65536):
+                        self.wfile.write(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as exc:
+            log(f"relay err={exc}")
+
+    def do_HEAD(self):
+        self._proxy("HEAD")
+
+    def do_GET(self):
+        self._proxy("GET")
+
+
+class APIHandler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        log(f"api {self.client_address[0]} " + (fmt % args))
+
+    def _allowed(self):
+        ip = self.client_address[0]
+        return ip.startswith("127.") or ip.startswith("100.") or ip.startswith("192.168.")
+
+    def _send_json(self, code, data):
+        body = json.dumps(data, indent=2).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _read_json(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        return {} if length == 0 else json.loads(self.rfile.read(length).decode())
+
+    def do_GET(self):
+        if not self._allowed():
+            return self._send_json(403, {"error": "forbidden"})
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/status":
+            with LOCK:
+                data = {"tv_online": tv_online(), "playing": STATE["item"], "since": STATE["since"]}
+            return self._send_json(200, data)
+        if parsed.path == "/library":
+            q = urllib.parse.parse_qs(parsed.query).get("q", [None])[0]
+            try:
+                return self._send_json(200, {"items": jellyfin_items(q)})
+            except Exception as exc:
+                return self._send_json(502, {"error": str(exc)})
+        self._send_json(404, {"error": "not found"})
+
+    def do_POST(self):
+        if not self._allowed():
+            return self._send_json(403, {"error": "forbidden"})
+        try:
+            body = self._read_json()
+            if self.path == "/play":
+                item = pick_item(body)
+                title = format_title(item)
+                upstream = f"{JELLYFIN_URL}/Videos/{item['id']}/stream.mkv?static=true"
+                media_url = f"http://{LAN_IP}:{RELAY_PORT}/video.mkv"
+                with LOCK:
+                    STATE["item"] = {"id": item["id"], "title": title}
+                    STATE["upstream"] = upstream
+                    STATE["since"] = dt.datetime.now().isoformat(timespec="seconds")
+                ensure_tv_awake()
+                if body.get("volume") is not None:
+                    dlna_set_volume(TV_IP, max(0, min(100, int(body["volume"]))))
+                dlna_play(TV_IP, media_url, title, "video/x-matroska")
+                self._send_json(200, {"playing": title, "id": item["id"]})
+            elif self.path == "/stop":
+                dlna_stop(TV_IP)
+                with LOCK:
+                    STATE["item"] = STATE["upstream"] = STATE["since"] = None
+                self._send_json(200, {"stopped": True})
+            elif self.path == "/volume":
+                if "volume" not in body:
+                    raise ValueError("volume is required (0-100)")
+                vol = max(0, min(100, int(body["volume"])))
+                self._send_json(200, {"volume": vol, "status": dlna_set_volume(TV_IP, vol)})
+            elif self.path == "/off":
+                try:
+                    dlna_stop(TV_IP)
+                except Exception as exc:
+                    log(f"stop before off err={exc}")
+                with LOCK:
+                    STATE["item"] = STATE["upstream"] = STATE["since"] = None
+                asyncio.run(send_key("KEY_POWER"))
+                self._send_json(200, {"off": True})
+            else:
+                self._send_json(404, {"error": "not found"})
+        except ValueError as exc:
+            self._send_json(400, {"error": str(exc)})
+        except Exception as exc:
+            log(f"api err={exc}")
+            self._send_json(502, {"error": str(exc)})
+
+
+def serve():
+    relay = ThreadingHTTPServer(("0.0.0.0", RELAY_PORT), RelayHandler)
+    threading.Thread(target=relay.serve_forever, daemon=True).start()
+    log(f"relay listening on :{RELAY_PORT}")
+    api = ThreadingHTTPServer(("0.0.0.0", API_PORT), APIHandler)
+    log(f"api listening on :{API_PORT}")
+    api.serve_forever()
+
+
+def _cli_post(path, payload):
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{API_PORT}{path}",
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as r:
+        print(r.read().decode())
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0] in ("-h", "--help"):
+        sys.exit(__doc__)
+    cmd, rest = args[0], args[1:]
+    if cmd == "on":
+        wol()
+    elif cmd == "off":
+        asyncio.run(send_key("KEY_POWER"))
+    elif cmd == "stop":
+        print("Stop:", dlna_stop(TV_IP))
+    elif cmd == "volume":
+        if not rest:
+            sys.exit("Usage: tv volume <0-100>")
+        print("SetVolume:", dlna_set_volume(TV_IP, max(0, min(100, int(rest[0])))))
+    elif cmd == "status":
+        print("TV online:", tv_online())
+    elif cmd == "library":
+        for item in jellyfin_items(" ".join(rest) or None):
+            print(f"{item['id']}  {format_title(item)}")
+    elif cmd == "play":
+        if not rest:
+            sys.exit("Usage: tv play <query|id> [season episode]")
+        payload = {"id": rest[0]} if len(rest[0]) == 32 and all(c in "0123456789abcdefABCDEF" for c in rest[0]) else {"query": rest[0]}
+        if len(rest) >= 3:
+            payload["season"], payload["episode"] = int(rest[1]), int(rest[2])
+        _cli_post("/play", payload)
+    elif cmd == "serve":
+        serve()
+    else:
+        sys.exit(f"Unknown command: {cmd}\n\n{__doc__}")
+
+
+if __name__ == "__main__":
+    main()
