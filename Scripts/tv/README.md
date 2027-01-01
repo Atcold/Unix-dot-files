@@ -28,6 +28,7 @@ RADIOSVEGLIA_TV_BROADCAST=192.0.2.255
 ```sh
 tv on
 tv library 883
+tv cache 883 1 2
 tv play 883 1 1
 tv volume 15
 tv stop
@@ -35,4 +36,6 @@ tv off
 tv serve
 ```
 
-`tv serve` exposes `GET /status`, `GET /library?q=…`, `POST /play`, `POST /stop`, `POST /volume`, and `POST /off` on port `8091`, and relays video on port `8096`.
+`tv serve` exposes `GET /status`, `GET /library?q=…`, `POST /play`, `POST /cache`, `POST /pause`, `POST /resume`, `POST /seek`, `POST /key`, `POST /stop`, `POST /volume`, and `POST /off` on port `8091`, and relays video on port `8096`.
+
+The TV plays from a copy in `~/.local/share/tv/cache/`, because a live relay from Jellyfin stutters. `POST /play` on an item with no copy starts the copy and answers `202`; `GET /status` lists it under `caching` until it is ready, in about 10 minutes, and `"live": true` plays the relay at once. Playing an episode also starts the copy of the next one. The TV always shows the first subtitle track inside a file, whatever its flags, so a copy whose first audio track is Italian loses its subtitle tracks.

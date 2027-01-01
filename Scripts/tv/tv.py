@@ -6,7 +6,8 @@ Subcommands:
   tv off                        power the TV off over the Tizen WebSocket remote
   tv status                     show TV online state and what is playing
   tv library [query]            list or search Jellyfin movies and episodes
-  tv play <query|id> [s e]      play a movie or episode on the TV
+  tv play <query|id> [s e]      play a movie or episode on the TV (copies it first if not cached)
+  tv cache <query|id> [s e]     copy a movie or episode to the local cache
   tv stop                       stop DLNA playback on the TV
   tv volume <0-100>             set master volume on the TV
   tv serve                      run the HTTP API (:8091) and LAN relay (:8096)
@@ -19,8 +20,10 @@ import html
 import json
 import os
 import pathlib
+import shutil
 import socket
 import ssl
+import subprocess
 import sys
 import threading
 import time
@@ -64,6 +67,7 @@ CACHE_DIR = pathlib.Path(os.environ.get("TV_CACHE_DIR", _CFG.get("TV_CACHE_DIR",
 
 LOCK = threading.Lock()
 STATE = {"item": None, "upstream": None, "local": None, "since": None}
+CACHING = {}  # item id -> {"title", "since"} while a copy is running
 
 
 def log(msg):
@@ -269,6 +273,78 @@ def format_title(item):
     return item.get("title") or item["id"]
 
 
+def cache_path(item_id):
+    return CACHE_DIR / f"{item_id}.mkv"
+
+
+def audio_and_subtitles(path):
+    """Return the first audio track's language and the number of subtitle tracks."""
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type:stream_tags=language", "-of", "json", str(path)],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    streams = json.loads(out).get("streams", [])
+    audio = [x for x in streams if x.get("codec_type") == "audio"]
+    subs = [x for x in streams if x.get("codec_type") == "subtitle"]
+    lang = (audio[0].get("tags", {}).get("language") or "").lower() if audio else ""
+    return lang, len(subs)
+
+
+def cache_item(item):
+    """Copy a Jellyfin item into the cache.
+
+    The Samsung TV shows the first embedded subtitle track over DLNA whatever its flags say,
+    and forgets when it is turned off, so a copy with Italian audio loses its subtitle tracks.
+    """
+    final = cache_path(item["id"])
+    title = format_title(item)
+    with LOCK:
+        if final.exists() or item["id"] in CACHING:
+            return
+        CACHING[item["id"]] = {"id": item["id"], "title": title, "since": dt.datetime.now().isoformat(timespec="seconds")}
+    part = final.with_name(final.stem + ".part.mkv")
+    stripped = final.with_name(final.stem + ".nosubs.mkv")
+    try:
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        log(f"cache start {title}")
+        upstream = f"{JELLYFIN_URL}/Videos/{item['id']}/stream.mkv?static=true"
+        with urllib.request.urlopen(upstream, timeout=30) as r, open(part, "wb") as f:
+            shutil.copyfileobj(r, f, 1 << 20)
+        lang, subs = audio_and_subtitles(part)
+        if subs and lang in ("ita", "it"):
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(part), "-map", "0", "-map", "-0:s", "-c", "copy", str(stripped)], check=True)
+            part.unlink()
+            stripped.rename(final)
+            log(f"cache done {title}: Italian audio, {subs} subtitle tracks removed")
+        else:
+            part.rename(final)
+            log(f"cache done {title}: audio {lang or 'unknown'}, {subs} subtitle tracks kept")
+    except Exception as exc:
+        log(f"cache err {title}: {exc}")
+        for leftover in (part, stripped):
+            leftover.unlink(missing_ok=True)
+    finally:
+        with LOCK:
+            CACHING.pop(item["id"], None)
+
+
+def cache_in_background(item):
+    threading.Thread(target=cache_item, args=(item,), daemon=True).start()
+
+
+def next_episode(item):
+    """Return the episode after this one in the same series, or None."""
+    if item.get("type") != "Episode" or not item.get("series"):
+        return None
+    eps = [i for i in jellyfin_items(item["series"]) if i.get("type") == "Episode" and i.get("series") == item["series"]]
+    eps.sort(key=lambda i: (i.get("season") or 0, i.get("episode") or 0))
+    ids = [i["id"] for i in eps]
+    if item["id"] not in ids:
+        return None
+    k = ids.index(item["id"])
+    return eps[k + 1] if k + 1 < len(eps) else None
+
+
 def ensure_tv_awake():
     if tv_online():
         return
@@ -405,7 +481,9 @@ class APIHandler(BaseHTTPRequestHandler):
                     pos, dur = dlna_position(TV_IP)
                 except Exception:
                     pass
-            return self._send_json(200, {"tv_online": online, "playing": item, "since": since, "position": pos, "duration": dur})
+            with LOCK:
+                caching = list(CACHING.values())
+            return self._send_json(200, {"tv_online": online, "playing": item, "since": since, "position": pos, "duration": dur, "caching": caching})
         if parsed.path == "/library":
             q = urllib.parse.parse_qs(parsed.query).get("q", [None])[0]
             try:
@@ -419,11 +497,23 @@ class APIHandler(BaseHTTPRequestHandler):
             return self._send_json(403, {"error": "forbidden"})
         try:
             body = self._read_json()
+            if self.path == "/cache":
+                item = pick_item(body)
+                if cache_path(item["id"]).exists():
+                    return self._send_json(200, {"cached": format_title(item), "id": item["id"]})
+                cache_in_background(item)
+                return self._send_json(202, {"caching": format_title(item), "id": item["id"], "minutes": 10})
             if self.path == "/play":
                 item = pick_item(body)
                 title = format_title(item)
                 upstream = f"{JELLYFIN_URL}/Videos/{item['id']}/stream.mkv?static=true"
-                local = CACHE_DIR / f"{item['id']}.mkv"
+                local = cache_path(item["id"])
+                # A live relay from the server stutters on the TV: copy first, play when ready,
+                # unless the caller asks for the live stream with "live": true.
+                if not local.exists() and not body.get("live"):
+                    cache_in_background(item)
+                    return self._send_json(202, {"caching": title, "id": item["id"], "minutes": 10,
+                                                 "message": "copying to the cache; play again once /status no longer lists it under caching"})
                 media_url = f"http://{LAN_IP}:{RELAY_PORT}/video.mkv"
                 with LOCK:
                     STATE["item"] = {"id": item["id"], "title": title}
@@ -434,7 +524,15 @@ class APIHandler(BaseHTTPRequestHandler):
                 if body.get("volume") is not None:
                     dlna_set_volume(TV_IP, max(0, min(100, int(body["volume"]))))
                 dlna_play(TV_IP, media_url, title, "video/x-matroska")
-                self._send_json(200, {"playing": title, "id": item["id"], "cached": local.exists()})
+                nxt = None
+                try:
+                    nxt = next_episode(item)
+                    if nxt:
+                        cache_in_background(nxt)
+                except Exception as exc:
+                    log(f"prefetch err={exc}")
+                self._send_json(200, {"playing": title, "id": item["id"], "cached": local.exists(),
+                                      "prefetching": format_title(nxt) if nxt else None})
             elif self.path == "/pause":
                 self._send_json(200, {"paused": True, "status": dlna_pause(TV_IP)})
             elif self.path == "/resume":
@@ -548,6 +646,13 @@ def main():
         if len(rest) >= 3:
             payload["season"], payload["episode"] = int(rest[1]), int(rest[2])
         _cli_post("/play", payload)
+    elif cmd == "cache":
+        if not rest:
+            sys.exit("Usage: tv cache <query|id> [season episode]")
+        payload = {"id": rest[0]} if len(rest[0]) == 32 and all(c in "0123456789abcdefABCDEF" for c in rest[0]) else {"query": rest[0]}
+        if len(rest) >= 3:
+            payload["season"], payload["episode"] = int(rest[1]), int(rest[2])
+        _cli_post("/cache", payload)
     elif cmd == "serve":
         serve()
     else:
