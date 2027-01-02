@@ -7,6 +7,21 @@ description: How to show Alf status, lists, findings, and decisions in the side 
 
 The side pane is where Alf looks; chat only says, in one line, that something is ready. He does not read prose there: a card shows, it does not explain.
 
+## The toolbox
+
+Pick the tool by what is being shown; each one runs in the side pane through `pane-send`.
+
+- **`pane-card`**: status, lists, and findings as tables that stay on screen and redraw when the JSON changes.
+- **`tg-pane form`**: questions with an answer field each, sent with one Enter.
+- **Rich** (`uvx --with rich python`): anything `pane-card` does not draw, such as a tree of what decomposes, a side-by-side comparison in columns, syntax-highlighted code, or a progress bar for a long job.
+- **`glow`**: a Markdown file rendered with headings and lists, for a note or README Alf should look at.
+- **`bat --paging=never -r 38:41 file`**: a few lines of a file, highlighted.
+- **`gum`**: one quick choice or confirmation (`gum choose`, `gum confirm`) when a whole form is too much.
+- **`fzf`**: picking one item from a long list.
+- **Alf's own tools** (`git s`, `git lg -5`, `git diff`, `rg`): their output, run in the pane as they are.
+
+The pane is in Apple Terminal, which draws no images: diagrams are built from text and box characters.
+
 ## The card
 
 Start `pane-card` once, with `pane-send run 'pane-card <file>.json'`, and keep it on screen. To change what it shows, write the new JSON beside the old file and move it into place; the card redraws by itself. Quit it only to show something of another kind.
