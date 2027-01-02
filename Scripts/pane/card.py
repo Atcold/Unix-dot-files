@@ -4,7 +4,7 @@
 # ///
 """pane card: a live status card for the side pane. It draws a JSON spec with Rich and redraws whenever the file changes.
 
-Usage: pane card spec.json    (j or space next page, k previous, q quits)
+Usage: pane card spec.json    (scroll, j, or space next page; k previous; q quits)
 spec: {"sections": [{"title", "context", "colour", "columns": [...], "rows": [[...], ...]}]}
 A row's last cell is a status (open, waiting, done) and gets its colour; other cells take Rich markup.
 Sections that do not fit the pane go on further pages; a change to the file shows the last page,
@@ -90,12 +90,13 @@ try:
                     pass
                 redraw = False
             if select.select([sys.stdin], [], [], 0.5)[0]:
-                key = sys.stdin.read(1)
+                # Trackpad scrolling arrives as a burst of arrow keys: one burst turns one page.
+                key = os.read(fd, 64).decode(errors="ignore")
                 if key == "q":
                     break
-                if key in "j l n":
+                if key[:1] in ("j", " ", "n", "l") or key.startswith(("\x1b[B", "\x1b[6~")):
                     page, redraw = page + 1, True
-                elif key in "khp":
+                elif key[:1] in ("k", "p", "h", "b") or key.startswith(("\x1b[A", "\x1b[5~")):
                     page, redraw = max(0, page - 1), True
 finally:
     termios.tcsetattr(fd, termios.TCSADRAIN, old)
