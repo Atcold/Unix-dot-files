@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-r"""pane-send: type into the side pane of the caller's tmux window, only after checking what runs there.
+r"""pane send: type into the side pane of the caller's tmux window, only after checking what runs there.
 
-Usage: pane-send [-p ID] run 'command'          run a shell command at the pane's prompt
-       pane-send [-p ID] keys PROGRAM KEY...   send keys, only while PROGRAM is in front
-       pane-send [-p ID] show PROGRAM [cmd]    bring PROGRAM to the front, starting it with cmd if needed
-       pane-send pane                          print the side pane's id
+Usage: pane send [-p ID] run 'command'          run a shell command at the pane's prompt
+       pane send [-p ID] keys PROGRAM KEY...   send keys, only while PROGRAM is in front
+       pane send [-p ID] show PROGRAM [cmd]    bring PROGRAM to the front, starting it with cmd if needed
+       pane send pane                          print the side pane's id
 
 The side pane is the one tagged @claude-side in the caller's window. Without a tag:
 no other pane opens one (side by side on a wide window, stacked on a tall one), one
@@ -38,7 +38,7 @@ def window_panes(me):
 def die(msg):
     me = os.environ.get("TMUX_PANE")
     extra = f"\nwindow panes: {window_panes(me)}" if me else ""
-    sys.exit(f"pane-send: {msg}{extra}")
+    sys.exit(f"pane send: {msg}{extra}")
 
 
 def side_pane():
@@ -152,6 +152,9 @@ def main():
             sys.exit(__doc__)
     if pane is None:
         pane = side_pane()
+    # The side pane remembers who drives it, so a form there knows where to report.
+    if os.environ.get("TMUX_PANE"):
+        tmux("set", "-p", "-t", pane, "@claude-pane", os.environ["TMUX_PANE"])
     if a[0] == "pane":
         print(pane)
     elif a[0] == "show":
@@ -161,7 +164,7 @@ def main():
     elif a[0] == "keys":
         keys(pane, a[1] if len(a) > 1 else die("keys for which program?"), a[2:] or die("no keys"))
     else:
-        die(f"unknown command {a[0]}; see pane-send --help")
+        die(f"unknown command {a[0]}; see pane send --help")
 
 
 main()

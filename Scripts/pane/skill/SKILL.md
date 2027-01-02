@@ -1,6 +1,6 @@
 ---
-name: pane-card
-description: How to show Alf status, lists, findings, and decisions in the side tmux pane with pane-card and tg-pane form. Load before putting anything in the side pane, and whenever a reply would otherwise carry a list, a status, or a question with context.
+name: pane
+description: How to show Alf status, lists, findings, and decisions in the side tmux pane with the pane command (send, card, form). Load before putting anything in the side pane, and whenever a reply would otherwise carry a list, a status, or a question with context.
 ---
 
 # Showing things in the side pane
@@ -9,11 +9,11 @@ The side pane is where Alf looks; chat only says, in one line, that something is
 
 ## The toolbox
 
-Pick the tool by what is being shown; each one runs in the side pane through `pane-send`.
+Pick the tool by what is being shown; each one runs in the side pane through `pane send run`.
 
-- **`pane-card`**: status, lists, and findings as tables that stay on screen and redraw when the JSON changes.
-- **`tg-pane form`**: questions with an answer field each, sent with one Enter.
-- **Rich** (`uvx --with rich python`): anything `pane-card` does not draw, such as a tree of what decomposes, a side-by-side comparison in columns, syntax-highlighted code, or a progress bar for a long job.
+- **`pane card`**: status, lists, and findings as tables that stay on screen and redraw when the JSON changes.
+- **`pane form`**: questions with an answer field each, sent with one Enter.
+- **Rich** (`uvx --with rich python`): anything `pane card` does not draw, such as a tree of what decomposes, a side-by-side comparison in columns, syntax-highlighted code, or a progress bar for a long job.
 - **`glow`**: a Markdown file rendered with headings and lists, for a note or README Alf should look at.
 - **`bat --paging=never -r 38:41 file`**: a few lines of a file, highlighted.
 - **`gum`**: one quick choice or confirmation (`gum choose`, `gum confirm`) when a whole form is too much.
@@ -24,7 +24,7 @@ The pane is in Apple Terminal, which draws no images: diagrams are built from te
 
 ## The card
 
-Start `pane-card` once, with `pane-send run 'pane-card <file>.json'`, and keep it on screen. To change what it shows, write the new JSON beside the old file and move it into place; the card redraws by itself. Quit it only to show something of another kind.
+Start the card once, with `pane send run 'pane card <file>.json'`, and keep it on screen. To change what it shows, write the new JSON beside the old file and move it into place; the card redraws by itself. Quit it only to show something of another kind.
 
 - **Data first.** Show what exists and what is missing as a table. A decision about data is that table with one question under it.
 - **Only the columns that bear on the point.** Identifiers, course codes, and ids stay out unless the decision turns on them.
@@ -37,7 +37,7 @@ Start `pane-card` once, with `pane-send run 'pane-card <file>.json'`, and keep i
 
 ## Questions
 
-Questions go through `tg-pane form`, started as `pane-send run "CLAUDE_PANE=<my pane id> tg-pane form <spec>"`; without `CLAUDE_PANE` the answers never reach me.
+Questions go through `pane form`, started with `pane send run 'pane form <spec>.json'`; the answers come back to the pane that sent it.
 
 - Ask only what I cannot find or decide myself. When I already know the answer (the TA of a course, a date in a note), I act and say so instead of asking.
 - Each question carries its own context and sits directly above its answer field. The form's `context` block stays empty.

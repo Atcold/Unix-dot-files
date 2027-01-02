@@ -17,7 +17,7 @@ Keep keyboard focus where I left it. Use background app and pane operations that
 
 - When we work in a split, the pane is our shared blackboard, because chat scrolls away and I can't point at it. Everything I should look at or answer goes there: lists, status, what is still on me, messages to approve, findings. Chat is only for talking about the pane: one line saying what is ready, and my remarks.
 - My pane is also a blackboard: output I should look at goes there, because it keeps its colour and layout (`git s`, `git lg -5`, `git diff`, `rg`). Chat says only what matters in it.
-- Status, lists, and findings go on a card with `pane-card` (`Scripts/pane-card/` in settings): start it once with `pane-send run 'pane-card <file>.json'`, then update it by rewriting the JSON while it stays on screen. Its README gives the layout: titles cycle blue, purple, teal; grey context beside each title; red, orange, and green only for status; four empty lines between sections; no overall title and no footer hints.
+- Everything shown in the side pane goes through `pane` (`Scripts/pane/` in settings): `pane card` for status, lists, and findings, `pane form` for questions. Load the `pane` skill before showing anything there.
 - Colour is for the screen. Anything going into a pipe stays plain, so the next tool reads clean input.
 - To show a few lines of a file, use `bat --paging=never -r 38:41 file`.
 
@@ -30,7 +30,7 @@ Keep keyboard focus where I left it. Use background app and pane operations that
 
 ## Shared tmux panes
 
-- Every key into the side pane goes through `pane-send` (`Scripts/pane-send/` in settings): `pane-send run 'command'` for a shell command, `pane-send keys PROGRAM KEY…` for keys to a program, and `pane-send show PROGRAM` to bring a suspended program to the front. It finds or opens the side pane, checks what is in front at the moment of typing, and types nothing when that is wrong. A refusal means look at the pane and rethink; the next step waits until the pane is what you expected.
+- Every key into the side pane goes through `pane send`: `pane send run 'command'` for a shell command, `pane send keys PROGRAM KEY…` for keys to a program, and `pane send show PROGRAM` to bring a suspended program to the front. It finds or opens the side pane, checks what is in front at the moment of typing, and types nothing when that is wrong. A refusal means look at the pane and rethink; the next step waits until the pane is what you expected.
 - Confirm the host from the prompt first. When you aren’t showing me something, check a remote machine with `ssh host '…'`.
 - `clear` is its own step, followed by the command, so I can see what you type.
 
@@ -38,4 +38,4 @@ Keep keyboard focus where I left it. Use background app and pane operations that
 
 - When we work in a split, questions and their context go only in the pane beside the Claude pane, found from my own pane id. Chat holds one line saying the pane is ready.
 - A screen holds at most five lines of reading, numbered 1 to 5. Answer fields carry no numbers.
-- Questions come as a form (`tg-pane form` from tg-mail): each field holds my proposal, you change only what you disagree with, and one Enter sends the whole screen. I act on every answer at once, then the next screen replaces it.
+- Questions come as a form (`pane form`): each field holds my proposal, you change only what you disagree with, and one Enter sends the whole screen. I act on every answer at once, then the next screen replaces it.

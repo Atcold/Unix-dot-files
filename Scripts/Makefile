@@ -1,6 +1,6 @@
 BIN   := $(HOME)/.local/bin
 TOOLS := audio/audio-pipe.py audio/nd.py audio/slsk-fetch.py audio/spotrec.py cucina/cucina \
-         maclink/maclink.py pane-card/pane-card.py pane-send/pane-send.py pdf-show/pdf-show radio/radio \
+         maclink/maclink.py pane/pane.py pdf-show/pdf-show radio/radio \
          slides/slides.py spark/spark.py stuck/stuck.py wacli/wacli
 NAMES := $(basename $(notdir $(TOOLS)))
 

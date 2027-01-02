@@ -2,9 +2,9 @@
 # /// script
 # dependencies = ["rich"]
 # ///
-"""pane-card: a live status card for the side pane. It draws a JSON spec with Rich and redraws whenever the file changes.
+"""pane card: a live status card for the side pane. It draws a JSON spec with Rich and redraws whenever the file changes.
 
-Usage: pane-card spec.json    (q quits)
+Usage: pane card spec.json    (q quits)
 spec: {"sections": [{"title", "context", "colour", "columns": [...], "rows": [[...], ...]}]}
 A row's last cell is a status (open, waiting, done) and gets its colour; other cells take Rich markup.
 """

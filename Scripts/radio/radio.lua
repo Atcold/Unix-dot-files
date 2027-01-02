@@ -83,7 +83,7 @@ local function say(line)
   io.flush()
 end
 
--- The station's name in tg-pane's lettering: each letter is 3 pixels wide and 4 tall,
+-- The station's name in pane serve's lettering: each letter is 3 pixels wide and 4 tall,
 -- drawn with half blocks, so a name takes three text rows.
 -- The set covers every letter and digit a station name can carry: letters b, h, j, k, y
 -- and z were missing, and digits were dropped by the filter below, so Jazz24 came out as
