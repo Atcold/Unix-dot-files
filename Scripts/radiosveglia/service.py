@@ -289,6 +289,19 @@ def mini_set_volume(volume):
     raise RuntimeError("Failed to set Mini volume")
 
 
+BATTERY = pathlib.Path("/sys/class/power_supply/battery")
+BATTERY_LOW = 20  # percent: at or below it, and not charging, Muse asks for a charge
+
+
+def battery():
+    try:
+        level = int((BATTERY / "capacity").read_text())
+        charging = (BATTERY / "status").read_text().strip() in ("Charging", "Full")
+    except (OSError, ValueError):
+        return None
+    return {"level": level, "charging": charging, "low": level <= BATTERY_LOW and not charging}
+
+
 def tv_online():
     try:
         with urllib.request.urlopen(f"http://{TV_IP}:9197/dmr", timeout=2):
@@ -590,6 +603,7 @@ class APIHandler(BaseHTTPRequestHandler):
                     "last_error": STATE["last_error"],
                     "tv_online": tv_online(),
                     "tv_volume": tv_get_volume() if tv_online() else None,
+                    "battery": battery(),
                 }
             self._send_json(200, data)
             return
