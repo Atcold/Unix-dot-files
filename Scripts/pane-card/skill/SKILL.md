@@ -1,0 +1,35 @@
+---
+name: pane-card
+description: How to show Alf status, lists, findings, and decisions in the side tmux pane with pane-card and tg-pane form. Load before putting anything in the side pane, and whenever a reply would otherwise carry a list, a status, or a question with context.
+---
+
+# Showing things in the side pane
+
+The side pane is where Alf looks; chat only says, in one line, that something is ready. He does not read prose there: a card shows, it does not explain.
+
+## The card
+
+Start `pane-card` once, with `pane-send run 'pane-card <file>.json'`, and keep it on screen. To change what it shows, write the new JSON beside the old file and move it into place; the card redraws by itself. Quit it only to show something of another kind.
+
+- **Data first.** Show what exists and what is missing as a table. A decision about data is that table with one question under it.
+- **Only the columns that bear on the point.** Identifiers, course codes, and ids stay out unless the decision turns on them.
+- **Short cells.** A cell says the state in a few words (‘not on Albert yet’), never a sentence with a reason.
+- **Status is a word and a colour**: red `open`, orange `waiting`, green `done`. The status says exactly what it means; a count (‘2 of 4’) beats a vague word (‘partly’).
+- **Titles** cycle blue, purple, teal, yellow; red, orange, and green belong to status. Each title has a short grey line of context beside it, such as the course and its days.
+- **Empty space**: four empty lines between sections, one between a title and its table, single-spaced rows. Rules are grey. No overall title, no boxes, no footer hints such as ‘any key closes’.
+- **One group per card.** When the topic changes, the card changes; it never grows a second subject.
+- **Names**: people by name, machines by name, 🦉 Anacleto in bold brown (`[bold #a0785a]🦉 Anacleto[/]`).
+
+## Questions
+
+Questions go through `tg-pane form`, started as `pane-send run "CLAUDE_PANE=<my pane id> tg-pane form <spec>"`; without `CLAUDE_PANE` the answers never reach me.
+
+- Ask only what I cannot find or decide myself. When I already know the answer (the TA of a course, a date in a note), I act and say so instead of asking.
+- Each question carries its own context and sits directly above its answer field. The form's `context` block stays empty.
+- The default in each field is my proposal, so one Enter accepts everything.
+- No colour markup inside question text: it breaks where the line wraps.
+
+## Before showing
+
+- Check the facts first: the calendar, the mail, the live page. A card built from a stale note is wrong, and a wrong card costs more than a late one.
+- Look at the pane after drawing (`tmux capture-pane -p -t <pane>`) and fix misalignment before Alf sees it.

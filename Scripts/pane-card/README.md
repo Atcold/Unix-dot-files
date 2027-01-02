@@ -22,3 +22,5 @@ The file holds a list of sections. Each section has a title in its own colour, a
 - **Updating**: write the new file beside the old one and move it into place, so the card never reads a half-written file; a file that fails to parse leaves the last good screen up.
 
 The script runs under `uv`, which installs Rich on first use.
+
+The `skill/` folder is the Claude skill that says what goes on a card; link it with `ln -s ~/.settings/Scripts/pane-card/skill ~/.claude/skills/pane-card` on each Mac.
