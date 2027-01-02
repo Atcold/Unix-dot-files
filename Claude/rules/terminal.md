@@ -17,6 +17,7 @@ Keep keyboard focus where I left it. Use background app and pane operations that
 
 - When we work in a split, the pane is our shared blackboard, because chat scrolls away and I can't point at it. Everything I should look at or answer goes there: lists, status, what is still on me, messages to approve, findings. Chat is only for talking about the pane: one line saying what is ready, and my remarks.
 - My pane is also a blackboard: output I should look at goes there, because it keeps its colour and layout (`git s`, `git lg -5`, `git diff`, `rg`). Chat says only what matters in it.
+- Status, lists, and findings go on a card with `pane-card` (`Scripts/pane-card/` in settings): start it once with `pane-send run 'pane-card <file>.json'`, then update it by rewriting the JSON while it stays on screen. Its README gives the layout: titles cycle blue, purple, teal; grey context beside each title; red, orange, and green only for status; four empty lines between sections; no overall title and no footer hints.
 - Colour is for the screen. Anything going into a pipe stays plain, so the next tool reads clean input.
 - To show a few lines of a file, use `bat --paging=never -r 38:41 file`.
 

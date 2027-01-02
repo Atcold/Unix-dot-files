@@ -12,6 +12,7 @@ The `Makefile` puts the command-line tools on the PATH as links in `~/.local/bin
 - **[dizionario/](dizionario/README.md)**: an Italian dictionary page, served from Termux.
 - **[radiosveglia/](radiosveglia/README.md)**: plays the Rai FVG regional radio news (the gazzettino) on a Cast speaker and on a Samsung Tizen TV.
 - **[maclink/](maclink/README.md)**: checks and sets the Thunderbolt, Ethernet, Wi-Fi, and tailnet links between two Macs.
+- **[pane-card/](pane-card/README.md)**: a live status card in the side tmux pane, redrawn whenever its JSON file changes.
 - **[pane-send/](pane-send/README.md)**: types into the side tmux pane, after checking what runs there.
 - **[para/](para/README.md)**: Tab completion for Taskwarrior's PARA projects, and a demo of `para new`.
 - **[pdf-show/](pdf-show/README.md)**: opens PDFs side by side on the screen next to the terminal, or on another Mac.
