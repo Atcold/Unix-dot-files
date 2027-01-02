@@ -805,7 +805,7 @@ def launch_mpv(songs, title, shuffle=True, album_artist="", start_track=1):
     if os.path.exists(sock_path):
         os.unlink(sock_path)
     cmd = ["mpv", "--no-video", "--msg-level=all=no,statusline=status",
-           "--prefetch-playlist=yes", "--gapless-audio=yes",
+           "--prefetch-playlist=yes", "--gapless-audio=yes", "--idle=yes",
            f"--input-ipc-server={sock_path}"]
     if sys.platform == "darwin" and shutil.which("nd-nowplaying"):
         cmd += ["--no-media-controls", "--no-input-media-keys"]

@@ -165,6 +165,10 @@ local function set_status()
     mp.set_property("term-status-msg", rgb("ffffb3", "♪ " .. clip(cur_notice, math.max(10, columns() - 4))))
     return
   end
+  if mp.get_property_bool("idle-active", false) then
+    mp.set_property("term-status-msg", "\27[2m♪ finished  ·  vol ${volume}%\27[0m")
+    return
+  end
   local lead_txt = cur_lead ~= 0.0 and string.format("  ·  lead %+.2fs", cur_lead) or ""
   local w = bar_width()
   last_filled = filled_count(w)
@@ -172,6 +176,20 @@ local function set_status()
   mp.set_property("term-status-msg",
     "\27[2m♪ ${?pause==yes:\27[38;2;253;180;98mpaused\27[0m  \27[2m}${time-pos}" .. bar .. "\27[2m  -${time-remaining}  ·  vol ${volume}%" .. lead_txt .. "\27[0m")
 end
+
+mp.observe_property("idle-active", "bool", function(_, val)
+  if val and header_done and not modal and not info_modal then
+    draw_all()
+  end
+  set_status()
+end)
+
+mp.register_event("idle", function()
+  if header_done and not modal and not info_modal then
+    draw_all()
+    set_status()
+  end
+end)
 
 mp.register_script_message("nd-notice", function(msg)
   cur_notice = msg or ""
@@ -393,7 +411,7 @@ local function toggle_menu()
   if n == 0 then return end
   modal = true
   menu_buf = ""
-  menu_pos = mp.get_property_number("playlist-pos-1", 1)
+  menu_pos = math.max(1, mp.get_property_number("playlist-pos-1", 1) or 1)
   digit_keys(true)
   set_status()
   io.write("\27[?1049h\27[2J")
@@ -427,7 +445,8 @@ mp.add_key_binding("ENTER", "menu-play", play_selected)
 mp.add_key_binding("<", "track-prev", function()
   modal_off()
   local n = mp.get_property_number("playlist-count", 1)
-  mp.set_property("playlist-pos", (mp.get_property_number("playlist-pos", 0) - 1) % n)
+  local pos = mp.get_property_number("playlist-pos", -1)
+  mp.set_property("playlist-pos", pos < 0 and (n - 1) or ((pos - 1) % n))
 end)
 mp.add_key_binding(">", "track-next", function()
   modal_off()
