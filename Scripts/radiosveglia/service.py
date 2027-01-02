@@ -277,6 +277,18 @@ def tv_set_volume(volume):
     return vol
 
 
+def mini_get_volume(timeout=8):
+    """The Mini's current volume, from catt status, or None when it does not answer."""
+    try:
+        res = run_catt(["-d", MINI_IP, "status"], timeout=timeout)
+        for line in res.stdout.splitlines():
+            if line.startswith("Volume:"):
+                return int(line.split(":")[1])
+    except Exception as exc:
+        log(f"mini_get_volume exc={exc}")
+    return None
+
+
 def mini_set_volume(volume):
     vol = max(0, min(100, int(volume)))
     for dev in (MINI_IP, MINI_NAME):
@@ -580,6 +592,7 @@ class APIHandler(BaseHTTPRequestHandler):
         if self.path == "/status":
             nxt = next_broadcast()
             online = tv_online(timeout=0.3)
+            mini_volume = mini_get_volume()
             with LOCK:
                 data = {
                     "now": dt.datetime.now().isoformat(timespec="seconds"),
@@ -604,6 +617,7 @@ class APIHandler(BaseHTTPRequestHandler):
                     "last_run": STATE["last_run"],
                     "last_error": STATE["last_error"],
                     "tv_online": online,
+                    "mini_volume": mini_volume,
                     "tv_volume": tv_get_volume(timeout=0.5) if online else None,
                     "battery": battery(),
                 }
