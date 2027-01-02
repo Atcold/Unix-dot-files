@@ -24,7 +24,7 @@ The pane is in Apple Terminal, which draws no images: diagrams are built from te
 
 ## The card
 
-Start the card once, with `pane send run 'pane card <file>.json'`, and keep it on screen. To change what it shows, write the new JSON beside the old file and move it into place; the card redraws by itself. Quit it only to show something of another kind.
+Start the card once per session, with `pane send run 'pane card <file>.json'`, and keep it on screen. Everything shown from then on goes into that same file: a new topic is a new section added below the others, and the sections already there stay. Write the new JSON beside the file and move it into place, and the card redraws by itself. Never quit it to start a second card.
 
 - **Data first.** Show what exists and what is missing as a table. A decision about data is that table with one question under it.
 - **Only the columns that bear on the point.** Identifiers, course codes, and ids stay out unless the decision turns on them.
@@ -32,7 +32,6 @@ Start the card once, with `pane send run 'pane card <file>.json'`, and keep it o
 - **Status is a word and a colour**: red `open`, orange `waiting`, green `done`. The status says exactly what it means; a count (‘2 of 4’) beats a vague word (‘partly’).
 - **Titles** cycle blue, purple, teal, yellow; red, orange, and green belong to status. Each title has a short grey line of context beside it, such as the course and its days.
 - **Empty space**: four empty lines between sections, one between a title and its table, single-spaced rows. Rules are grey. No overall title, no boxes, no footer hints such as ‘any key closes’.
-- **One group per card.** When the topic changes, the card changes; it never grows a second subject.
 - **Names**: people by name, machines by name, 🦉 Anacleto in bold brown (`[bold #a0785a]🦉 Anacleto[/]`).
 
 ## Questions
