@@ -108,6 +108,7 @@ def usage():
     print("\n" + bold("Options"))
     opt_w = width + slots
     print(f"  {cyan('--host <name>'.ljust(opt_w))}Target server (alfdroid or alfspark).")
+    print(f"  {cyan('--show-host'.ljust(opt_w))}Show the [host] tag on artist and album rows.")
     print(f"  {cyan('--refresh'.ljust(opt_w))}Refresh the local albums cache.")
     print(f"  {cyan('--no-shuffle'.ljust(opt_w))}Keep playlist order (--shuffle reverses).")
     print("\n" + dim(f"host: {HOST}  ~/.config/nd/credentials  aliases.toml") + "\n")
@@ -212,7 +213,10 @@ def is_complete_album(songs):
             return False
         d = s.get("discNumber") or 1
         discs.setdefault(d, set()).add(t)
-    return all(ts == set(range(1, len(ts) + 1)) for ts in discs.values())
+    if all(ts == set(range(1, len(ts) + 1)) for ts in discs.values()):
+        return True
+    all_tracks = set().union(*discs.values())
+    return len(all_tracks) == len(songs) and all_tracks == set(range(1, len(songs) + 1))
 
 
 CACHE_PATH = os.path.expanduser("~/.cache/nd-completeness.json")
@@ -1042,35 +1046,64 @@ def fit_row(prefix, body, suffix, width=80):
     return body if len(body) <= avail else body[:avail - 1] + "…"
 
 
-def list_artists(force_refresh=False):
+SET3_RGB = [
+    (0x8d, 0xd3, 0xc7),  # #8dd3c7
+    (0xff, 0xff, 0xb3),  # #ffffb3
+    (0xbe, 0xba, 0xda),  # #bebada
+    (0xfb, 0x80, 0x72),  # #fb8072
+    (0x80, 0xb1, 0xd3),  # #80b1d3
+    (0xfd, 0xb4, 0x62),  # #fdb462
+    (0xb3, 0xde, 0x69),  # #b3de69
+    (0xfc, 0xcd, 0xe5),  # #fccde5
+    (0xd9, 0xd9, 0xd9),  # #d9d9d9
+    (0xbc, 0x80, 0xbd),  # #bc80bd
+]
+
+
+def artist_color_map(names):
+    unique = sorted({(n or "").strip() for n in names if (n or "").strip()}, key=str.lower)
+    return {name.lower(): SET3_RGB[i % len(SET3_RGB)] for i, name in enumerate(unique)}
+
+
+def fg_rgb(s, rgb):
+    if not USE_COLOR or not rgb:
+        return s
+    r, g, b = rgb
+    return f"\033[38;2;{r};{g};{b}m{s}\033[0m"
+
+
+def list_artists(force_refresh=False, show_host=False):
     artists = merged_artists(force_refresh=force_refresh)
     if not artists:
         print(dim("no album artists found on " + ", ".join(active_hosts())))
         return
+    cmap = artist_color_map(a["name"] for a in artists)
     name_w = max(len(a["name"]) for a in artists)
     for i, a in enumerate(artists, 1):
         n = a.get("albumCount", 0)
         word = "album" if n == 1 else "albums"
         prefix_plain = f"  {str(i).rjust(2)}  "
         count_plain = f"  {str(n).rjust(2)} {word:<6}"
-        where_plain = f"  [{', '.join(a['_hosts'])}]" if not EXPLICIT_HOST else ""
+        where_plain = f"  [{', '.join(a['_hosts'])}]" if show_host and not EXPLICIT_HOST else ""
         avail = 80 - len(prefix_plain) - len(count_plain) - len(where_plain)
         w = min(name_w, max(4, avail))
         body = a["name"].ljust(w) if len(a["name"]) <= w else a["name"][:w - 1] + "…"
-        print(f"  {cyan(str(i).rjust(2))}  {body}{dim(count_plain)}{dim(where_plain) if where_plain else ''}")
+        body_c = fg_rgb(body, cmap.get(a["name"].strip().lower()))
+        print(f"  {cyan(str(i).rjust(2))}  {body_c}{dim(count_plain)}{dim(where_plain) if where_plain else ''}")
 
 
-def list_albums(artist_word="", force_refresh=False):
+def list_albums(artist_word="", force_refresh=False, show_host=False):
     all_al = merged_albums(force_refresh=force_refresh)
     global_idx = {(a["_host"], a["id"]): i for i, a in enumerate(all_al, 1)}
     albums = merged_albums(artist_word, force_refresh=force_refresh) if artist_word else all_al
     if not albums:
         print(dim("no albums found on " + ", ".join(active_hosts())))
         return
+    cmap = artist_color_map(a.get("artist", "") for a in all_al)
     if artist_word:
         names = sorted({a.get("artist", "") for a in albums if a.get("artist")})
         if names:
-            print(f"  {bold(', '.join(names))}")
+            print("  " + ", ".join(fg_rgb(bold(n), cmap.get(n.strip().lower())) for n in names))
     aliases = load_aliases()
     labels = [alias_for_album(a.get("name"), aliases) or str(global_idx.get((a["_host"], a["id"]), i))
               for i, a in enumerate(albums, 1)]
@@ -1079,12 +1112,25 @@ def list_albums(artist_word="", force_refresh=False):
         yr = str(a.get("year") or "----")
         prefix_plain = f"  {lbl.ljust(label_w)}  {yr}  "
         count_plain = f"  {str(a.get('songCount', 0)).rjust(3)}"
-        where_plain = f"  [{a['_host']}]" if not EXPLICIT_HOST else ""
+        where_plain = f"  [{a['_host']}]" if show_host and not EXPLICIT_HOST else ""
         who_plain = f" — {a.get('artist', '')}" if not artist_word and a.get("artist") else ""
         avail = 80 - len(prefix_plain) - len(count_plain) - len(where_plain)
         raw = a["name"] + who_plain
-        body = raw.ljust(avail) if len(raw) <= avail else raw[:avail - 1] + "…"
-        print(f"  {accent(lbl.ljust(label_w))}  {dim(yr)}  {body}{dim(count_plain)}{dim(where_plain) if where_plain else ''}")
+        rgb = cmap.get((a.get("artist") or "").strip().lower())
+        if len(raw) <= avail:
+            pad = " " * (avail - len(raw))
+            if who_plain:
+                body_c = f"{a['name']} — {fg_rgb(a.get('artist', ''), rgb)}{pad}"
+            else:
+                body_c = raw + pad
+        else:
+            cut = raw[:avail - 1] + "…"
+            if who_plain and len(a["name"]) + 3 < len(cut):
+                sep_end = len(a["name"]) + 3
+                body_c = f"{cut[:sep_end]}{fg_rgb(cut[sep_end:], rgb)}"
+            else:
+                body_c = cut
+        print(f"  {accent(lbl.ljust(label_w))}  {dim(yr)}  {body_c}{dim(count_plain)}{dim(where_plain) if where_plain else ''}")
 
 
 def split_track_arg(word):
@@ -1176,6 +1222,7 @@ def main(args):
     i = 0
     shuffle_override = None
     force_refresh = False
+    show_host = False
     while i < len(args):
         a = args[i]
         if a in ("--host", "-H"):
@@ -1198,6 +1245,9 @@ def main(args):
             i += 1
         elif a == "--refresh":
             force_refresh = True
+            i += 1
+        elif a == "--show-host":
+            show_host = True
             i += 1
         elif a == "--refresh-cache":
             refresh_albums_cache()
@@ -1222,10 +1272,10 @@ def main(args):
         list_playlists()
         return
     if rest == ["artists"]:
-        list_artists(force_refresh=force_refresh)
+        list_artists(force_refresh=force_refresh, show_host=show_host)
         return
     if rest[0] == "albums":
-        list_albums(" ".join(rest[1:]), force_refresh=force_refresh)
+        list_albums(" ".join(rest[1:]), force_refresh=force_refresh, show_host=show_host)
         return
     if rest[0] == "artist":
         play_artist(" ".join(rest[1:]), shuffle=True if shuffle_override is None else shuffle_override)
