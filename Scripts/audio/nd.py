@@ -15,7 +15,7 @@
 Options: --host <name> (default: try alfdroid, fall back to alfspark via spark on)
          --no-shuffle / --shuffle
 """
-import array, bisect, concurrent.futures, getpass, json, os, re, shutil, socket, subprocess, sys, threading, time, tomllib, urllib.parse, urllib.request
+import array, bisect, concurrent.futures, getpass, json, os, posixpath, re, shlex, shutil, socket, subprocess, sys, threading, time, tomllib, urllib.parse, urllib.request
 
 CREDS = os.path.expanduser("~/.config/nd/credentials")
 
@@ -90,6 +90,7 @@ COMMANDS = [
     ("artist", "<n|word>", "Play artist tracks (shuffled; --no-shuffle)."),
     ("albums", "[artist]", "List albums sorted by publication year."),
     ("album", "<word> [#]", "Play an album in order from track # (--shuffle)."),
+    ("cp", "album|artist <x>", "Copy album or artist to --to <host> (default alfdroid)."),
     ("update", "", "Refresh the local albums cache from all servers."),
     ("setup", "", "Save login to ~/.config/nd/credentials."),
     ("help", "", "Show this help (-h, --help)."),
@@ -109,6 +110,9 @@ def usage():
     opt_w = width + slots
     print(f"  {cyan('--host <name>'.ljust(opt_w))}Target server (alfdroid or alfspark).")
     print(f"  {cyan('--show-host'.ljust(opt_w))}Show the [host] tag on artist and album rows.")
+    print(f"  {cyan('--show-numbers'.ljust(opt_w))}Show album numbers alongside aliases in nd albums.")
+    print(f"  {cyan('--show-offline'.ljust(opt_w))}Include dimmed rows for offline hosts.")
+    print(f"  {cyan('--to <name>'.ljust(opt_w))}Destination host for nd cp (default: alfdroid).")
     print(f"  {cyan('--refresh'.ljust(opt_w))}Refresh the local albums cache.")
     print(f"  {cyan('--no-shuffle'.ljust(opt_w))}Keep playlist order (--shuffle reverses).")
     print("\n" + dim(f"host: {HOST}  ~/.config/nd/credentials  aliases.toml") + "\n")
@@ -332,8 +336,12 @@ def save_completeness_cache(cache):
 
 
 def refresh_albums_cache():
-    found = _fetch_merged_albums("")
-    save_json_file(ALBUMS_CACHE, found)
+    found, answered = _fetch_merged_albums("", return_answered=True)
+    if not EXPLICIT_HOST:
+        old = load_json_file(ALBUMS_CACHE, [])
+        kept = [a for a in old if a.get("_host") not in answered]
+        found = sorted(kept + found, key=lambda a: (a.get("year") or 9999, a.get("name", "").lower()))
+        save_json_file(ALBUMS_CACHE, found)
     return found
 
 
@@ -350,7 +358,7 @@ def maybe_bg_refresh():
         )
 
 
-def _fetch_merged_albums(artist_word=""):
+def _fetch_merged_albums(artist_word="", return_answered=False):
     cache = load_completeness_cache()
     cache_dirty = False
     found = []
@@ -366,15 +374,17 @@ def _fetch_merged_albums(artist_word=""):
                     raw.extend(call_host(h, "getArtist", timeout=3, id=a["id"]).get("artist", {}).get("album", []))
             else:
                 raw = call_host(h, "getAlbumList2", timeout=3, type="alphabeticalByName", size=500).get("albumList2", {}).get("album", [])
-            return h, raw
+            return h, raw, True
         except (OSError, RuntimeError, FileNotFoundError, ValueError):
-            return h, []
+            return h, [], False
 
     hosts = active_hosts()
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(hosts)) as pool:
         results = list(pool.map(fetch_host, hosts))
 
-    for h, raw in results:
+    answered = {h for h, _, ok_flag in results if ok_flag}
+
+    for h, raw, _ in results:
         for a in raw:
             cnt = a.get("songCount") or 0
             if cnt <= 1:
@@ -409,7 +419,53 @@ def _fetch_merged_albums(artist_word=""):
                     found.append(album)
     if cache_dirty:
         save_completeness_cache(cache)
-    return sorted(found, key=lambda a: (a.get("year") or 9999, a.get("name", "").lower()))
+    out = sorted(found, key=lambda a: (a.get("year") or 9999, a.get("name", "").lower()))
+    return (out, answered) if return_answered else out
+
+
+def album_key(a):
+    return ((a.get("artist") or "").strip().lower(), (a.get("name") or "").strip().lower())
+
+
+def dedup_albums(albums):
+    """Merge identical albums across hosts into one entry with _hosts and _sources."""
+    grouped = {}
+    order = []
+    for a in albums:
+        key = album_key(a)
+        host = a["_host"]
+        if key not in grouped:
+            entry = dict(a)
+            entry["_sources"] = dict(a.get("_sources") or {host: a["id"]})
+            entry["_hosts"] = sorted(entry["_sources"])
+            grouped[key] = entry
+            order.append(key)
+        else:
+            entry = grouped[key]
+            for h, aid in (a.get("_sources") or {host: a["id"]}).items():
+                entry["_sources"].setdefault(h, aid)
+            entry["_hosts"] = sorted(entry["_sources"])
+            if not entry.get("year") and a.get("year"):
+                entry["year"] = a["year"]
+    out = []
+    for key in order:
+        entry = grouped[key]
+        entry["_host"] = "alfdroid" if "alfdroid" in entry["_sources"] else entry["_hosts"][0]
+        entry["id"] = entry["_sources"][entry["_host"]]
+        out.append(entry)
+    return sorted(out, key=lambda a: (a.get("year") or 9999, a.get("name", "").lower()))
+
+
+def pick_album_source(al, online=None):
+    """Choose (host, id) for an album, preferring alfdroid when online."""
+    sources = al.get("_sources") or {al["_host"]: al["id"]}
+    order = [h for h in ("alfdroid", "alfspark") if h in sources]
+    order += [h for h in sources if h not in order]
+    if online is not None:
+        for h in order:
+            if h in online:
+                return h, sources[h]
+    return order[0], sources[order[0]]
 
 
 def merged_albums(artist_word="", force_refresh=False):
@@ -417,9 +473,13 @@ def merged_albums(artist_word="", force_refresh=False):
         albums = load_json_file(ALBUMS_CACHE, [])
         maybe_bg_refresh()
     else:
-        albums = _fetch_merged_albums(artist_word)
+        albums, answered = _fetch_merged_albums(artist_word, return_answered=True)
         if not EXPLICIT_HOST and not artist_word:
+            old = load_json_file(ALBUMS_CACHE, [])
+            kept = [a for a in old if a.get("_host") not in answered]
+            albums = sorted(kept + albums, key=lambda a: (a.get("year") or 9999, a.get("name", "").lower()))
             save_json_file(ALBUMS_CACHE, albums)
+    albums = dedup_albums(albums)
     if artist_word:
         if artist_word.isdigit():
             artists = merged_artists(force_refresh=force_refresh)
@@ -440,7 +500,8 @@ def merged_artists(force_refresh=False):
         name = al.get("artist") or ""
         if name:
             counts[name] = counts.get(name, 0) + 1
-            hosts_of.setdefault(name, set()).add(al["_host"])
+            for h in al.get("_hosts", [al["_host"]]):
+                hosts_of.setdefault(name, set()).add(h)
     return [{"name": n, "albumCount": counts[n], "_hosts": sorted(hosts_of[n])}
             for n in sorted(counts, key=str.lower)]
 
@@ -1073,14 +1134,30 @@ def fg_rgb(s, rgb):
     return f"\033[38;2;{r};{g};{b}m{s}\033[0m"
 
 
-def list_artists(force_refresh=False, show_host=False):
+def host_status(hosts):
+    """Return the subset of hosts whose Navidrome port is currently open."""
+    hosts = list(dict.fromkeys(hosts))
+    if not hosts:
+        return set()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(hosts)) as pool:
+        results = list(pool.map(lambda h: (h, port_open(h, timeout=1.0)), hosts))
+    return {h for h, up in results if up}
+
+
+def list_artists(force_refresh=False, show_host=False, show_offline=False):
     artists = merged_artists(force_refresh=force_refresh)
     if not artists:
         print(dim("no album artists found on " + ", ".join(active_hosts())))
         return
+    online = host_status(h for a in artists for h in a["_hosts"])
     cmap = artist_color_map(a["name"] for a in artists)
     name_w = max(len(a["name"]) for a in artists)
+    shown = 0
     for i, a in enumerate(artists, 1):
+        is_offline = all(h not in online for h in a["_hosts"])
+        if is_offline and not show_offline:
+            continue
+        shown += 1
         n = a.get("albumCount", 0)
         word = "album" if n == 1 else "albums"
         prefix_plain = f"  {str(i).rjust(2)}  "
@@ -1089,34 +1166,55 @@ def list_artists(force_refresh=False, show_host=False):
         avail = 80 - len(prefix_plain) - len(count_plain) - len(where_plain)
         w = min(name_w, max(4, avail))
         body = a["name"].ljust(w) if len(a["name"]) <= w else a["name"][:w - 1] + "…"
-        body_c = fg_rgb(body, cmap.get(a["name"].strip().lower()))
-        print(f"  {cyan(str(i).rjust(2))}  {body_c}{dim(count_plain)}{dim(where_plain) if where_plain else ''}")
+        if is_offline:
+            print(dim(f"{prefix_plain}{body}{count_plain}{where_plain}"))
+        else:
+            body_c = fg_rgb(body, cmap.get(a["name"].strip().lower()))
+            print(f"  {cyan(str(i).rjust(2))}  {body_c}{dim(count_plain)}{dim(where_plain) if where_plain else ''}")
+    if not shown:
+        print(dim("no online artists (use --show-offline to include cached)"))
 
 
-def list_albums(artist_word="", force_refresh=False, show_host=False):
+def list_albums(artist_word="", force_refresh=False, show_host=False, show_numbers=False, show_offline=False):
     all_al = merged_albums(force_refresh=force_refresh)
-    global_idx = {(a["_host"], a["id"]): i for i, a in enumerate(all_al, 1)}
+    global_idx = {album_key(a): i for i, a in enumerate(all_al, 1)}
     albums = merged_albums(artist_word, force_refresh=force_refresh) if artist_word else all_al
     if not albums:
         print(dim("no albums found on " + ", ".join(active_hosts())))
         return
+    online = host_status(h for a in albums for h in a.get("_hosts", [a["_host"]]))
+    if not show_offline:
+        albums = [a for a in albums if any(h in online for h in a.get("_hosts", [a["_host"]]))]
+        if not albums:
+            print(dim("no online albums (use --show-offline to include cached)"))
+            return
     cmap = artist_color_map(a.get("artist", "") for a in all_al)
     if artist_word:
         names = sorted({a.get("artist", "") for a in albums if a.get("artist")})
         if names:
             print("  " + ", ".join(fg_rgb(bold(n), cmap.get(n.strip().lower())) for n in names))
     aliases = load_aliases()
-    labels = [alias_for_album(a.get("name"), aliases) or str(global_idx.get((a["_host"], a["id"]), i))
-              for i, a in enumerate(albums, 1)]
+    nums = [str(global_idx.get(album_key(a), i)) for i, a in enumerate(albums, 1)]
+    num_w = max((len(x) for x in nums), default=0)
+    al_labels = [alias_for_album(a.get("name"), aliases) for a in albums]
+    if show_numbers:
+        labels = [f"{n.rjust(num_w)} {al}" if al else n.rjust(num_w) for n, al in zip(nums, al_labels)]
+    else:
+        labels = [al or n for n, al in zip(nums, al_labels)]
     label_w = max((len(x) for x in labels), default=0)
     for a, lbl in zip(albums, labels):
         yr = str(a.get("year") or "----")
         prefix_plain = f"  {lbl.ljust(label_w)}  {yr}  "
         count_plain = f"  {str(a.get('songCount', 0)).rjust(3)}"
-        where_plain = f"  [{a['_host']}]" if show_host and not EXPLICIT_HOST else ""
+        hosts = a.get("_hosts", [a["_host"]])
+        where_plain = f"  [{', '.join(hosts)}]" if show_host and not EXPLICIT_HOST else ""
         who_plain = f" — {a.get('artist', '')}" if not artist_word and a.get("artist") else ""
         avail = 80 - len(prefix_plain) - len(count_plain) - len(where_plain)
         raw = a["name"] + who_plain
+        if all(h not in online for h in hosts):
+            body = raw + (" " * (avail - len(raw))) if len(raw) <= avail else raw[:avail - 1] + "…"
+            print(dim(f"{prefix_plain}{body}{count_plain}{where_plain}"))
+            continue
         rgb = cmap.get((a.get("artist") or "").strip().lower())
         if len(raw) <= avail:
             pad = " " * (avail - len(raw))
@@ -1162,9 +1260,11 @@ def play(word="", shuffle=True):
         album_hits = [a for a in albums if query.lower() in a.get("name", "").lower()]
         if len(album_hits) == 1:
             al = album_hits[0]
-            HOST = al["_host"]
+            online = host_status(al.get("_hosts", [al["_host"]]))
+            h, aid = pick_album_source(al, online)
+            HOST = h
             API = f"http://{HOST}:4533/rest"
-            songs = call_host(al["_host"], "getAlbum", id=al["id"]).get("album", {}).get("song", [])
+            songs = call_host(h, "getAlbum", id=aid).get("album", {}).get("song", [])
             yr = f" ({al['year']})" if al.get("year") else ""
             launch_mpv(songs, f"{al['name']}{yr}", shuffle=False, album_artist=al.get("artist") or "", start_track=start_track)
             return
@@ -1190,11 +1290,13 @@ def play_artist(word, shuffle=True):
                 return play_artist(word, shuffle=shuffle)
     artist = match_one(artists, word, "artist")
     albums = merged_albums(artist["name"])
+    online = host_status(h for al in albums for h in al.get("_hosts", [al["_host"]]))
     songs = []
     for al in albums:
-        HOST = al["_host"]
+        h, aid = pick_album_source(al, online)
+        HOST = h
         API = f"http://{HOST}:4533/rest"
-        songs.extend(call_host(al["_host"], "getAlbum", id=al["id"]).get("album", {}).get("song", []))
+        songs.extend(call_host(h, "getAlbum", id=aid).get("album", {}).get("song", []))
     launch_mpv(songs, artist["name"], shuffle=shuffle)
 
 
@@ -1210,11 +1312,195 @@ def play_album(word, shuffle=False):
             if switch_to_spark(f"No album matches {query} on reachable servers"):
                 return play_album(word, shuffle=shuffle)
     album = match_one(albums, query, "album")
-    HOST = album["_host"]
+    online = host_status(album.get("_hosts", [album["_host"]]))
+    h, aid = pick_album_source(album, online)
+    HOST = h
     API = f"http://{HOST}:4533/rest"
-    songs = call_host(album["_host"], "getAlbum", id=album["id"]).get("album", {}).get("song", [])
+    songs = call_host(h, "getAlbum", id=aid).get("album", {}).get("song", [])
     yr = f" ({album['year']})" if album.get("year") else ""
     launch_mpv(songs, f"{album['name']}{yr}", shuffle=shuffle, album_artist=album.get("artist") or "", start_track=start_track)
+
+
+MUSIC_ROOT = {
+    "alfdroid": "music",
+    "alfspark": "Music/library",
+}
+
+
+def _strip_year(name):
+    return re.sub(r"\s*\(\d{4}\)$", "", name).strip()
+
+
+def find_album_rel_dir(src, artist, album):
+    """Locate the real on-disk '<Artist>/<Album>' folder relative to MUSIC_ROOT[src]."""
+    root = MUSIC_ROOT[src]
+    r = subprocess.run(
+        ["ssh", src, f"find {shlex.quote(root)} -mindepth 2 -maxdepth 2 -type d"],
+        capture_output=True, text=True,
+    )
+    if r.returncode != 0:
+        err(f"Could not list folders on {bold(src)}: {r.stderr.strip() or f'exit {r.returncode}'}")
+    prefix = root.rstrip("/") + "/"
+    dirs = []
+    for line in r.stdout.splitlines():
+        line = line.strip()
+        if line.startswith(prefix):
+            dirs.append(line[len(prefix):])
+        else:
+            marker = "/" + prefix
+            idx = line.find(marker)
+            if idx != -1:
+                dirs.append(line[idx + len(marker):])
+    art_low = (artist or "").strip().lower()
+    alb_low = (album or "").strip().lower()
+    art_matches = [d for d in dirs if "/" in d and d.split("/", 1)[0].lower() == art_low]
+    if not art_matches:
+        art_matches = [d for d in dirs if "/" in d and art_low and art_low in d.split("/", 1)[0].lower()]
+    if not art_matches:
+        art_matches = dirs
+    exact = [d for d in art_matches if _strip_year(d.split("/", 1)[1]).lower() == alb_low]
+    if len(exact) == 1:
+        return exact[0]
+    starts = [d for d in art_matches if _strip_year(d.split("/", 1)[1]).lower().startswith(alb_low)]
+    if len(starts) == 1:
+        return starts[0]
+    sub = [d for d in art_matches if alb_low and alb_low in _strip_year(d.split("/", 1)[1]).lower()]
+    if len(sub) == 1:
+        return sub[0]
+    cands = exact or starts or sub
+    if not cands:
+        err(f"Could not find folder for {bold(album)} on {bold(src)}.")
+    err(f"Multiple folders match {bold(album)} on {bold(src)}: " + ", ".join(cands))
+
+
+def _render_progress(pct, speed="", eta="", files_txt="", width=36):
+    filled = int(round(max(0, min(100, pct)) * width / 100.0))
+    bar = fg_rgb("─" * filled, (0x8d, 0xd3, 0xc7)) + dim("─" * (width - filled))
+    parts = [f"  {bar}", f"{pct:3d}%"]
+    if speed:
+        parts.append(speed)
+    if files_txt:
+        parts.append(files_txt)
+    if eta:
+        parts.append(f"eta {eta}")
+    return "  ".join(parts)
+
+
+def run_rsync_with_progress(cmd):
+    """Run rsync via ssh alfdroid and draw a single-line progress bar."""
+    proc = subprocess.Popen(
+        ["ssh", "alfdroid", cmd],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    buf = b""
+    last_line = ""
+    last_files_txt = ""
+    last_tot = 0
+    pat = re.compile(r"(\d+)%\s+(\S+/s)\s+(\d+:\d+:\d+)(?:.*?(?:to-chk|ir-chk)=(\d+)/(\d+))?")
+    fd = proc.stdout.fileno()
+    while True:
+        chunk = os.read(fd, 512)
+        if not chunk:
+            break
+        buf += chunk
+        while b"\r" in buf or b"\n" in buf:
+            idx_r = buf.find(b"\r")
+            idx_n = buf.find(b"\n")
+            idxs = [x for x in (idx_r, idx_n) if x != -1]
+            cut = min(idxs)
+            raw = buf[:cut].decode("utf-8", "ignore").strip()
+            buf = buf[cut + 1:]
+            m = pat.search(raw)
+            if m:
+                pct = int(m.group(1))
+                speed = m.group(2)
+                eta = m.group(3)
+                if eta.startswith("0:"):
+                    eta = eta[2:]
+                if m.group(4) is not None and m.group(5) is not None:
+                    rem, tot = int(m.group(4)), int(m.group(5))
+                    last_tot = tot
+                    last_files_txt = f"{tot - rem}/{tot}"
+                line = _render_progress(pct, speed, eta, last_files_txt)
+                if line != last_line:
+                    if sys.stdout.isatty():
+                        sys.stdout.write("\r\033[K" + line)
+                        sys.stdout.flush()
+                    last_line = line
+    stderr = proc.stderr.read().decode("utf-8", "ignore").strip()
+    rc = proc.wait()
+    if rc == 0:
+        done_txt = f"{last_tot}/{last_tot}" if last_tot else last_files_txt
+        done_line = _render_progress(100, files_txt=done_txt)
+        if sys.stdout.isatty():
+            sys.stdout.write("\r\033[K" + done_line + "\n")
+            sys.stdout.flush()
+        else:
+            print(done_line)
+    else:
+        if sys.stdout.isatty() and last_line:
+            sys.stdout.write("\n")
+            sys.stdout.flush()
+        if stderr:
+            print(dim(stderr))
+    return rc
+
+
+def copy_albums(albums, dest="alfdroid"):
+    if dest not in MUSIC_ROOT:
+        err(f"Unknown destination host {bold(dest)}. Expected one of: {', '.join(MUSIC_ROOT)}.")
+    copied = 0
+    for al in albums:
+        hosts = al.get("_hosts", [al["_host"]])
+        if dest in hosts:
+            print(dim(f"  {al['name']} is already on {dest}."))
+            continue
+        online = host_status(hosts)
+        src, _ = pick_album_source(al, online)
+        if src not in MUSIC_ROOT:
+            err(f"Unknown source host {bold(src)}.")
+        if src not in online:
+            err(f"Source host {bold(src)} is offline.")
+        rel = find_album_rel_dir(src, al.get("artist", ""), al.get("name", ""))
+        src_rel = f"{MUSIC_ROOT[src]}/{rel}/"
+        dest_rel = f"{MUSIC_ROOT[dest]}/{rel}/"
+        dest_parent = posixpath.dirname(f"{MUSIC_ROOT[dest]}/{rel}")
+        print(f"{cyan('copy')} {bold(al['name'])} {dim(f'({src} -> {dest})')}")
+        rsync_opts = "-as --info=progress2 --no-inc-recursive"
+        if src == "alfspark" and dest == "alfdroid":
+            cmd = f"mkdir -p {shlex.quote(dest_parent)} && rsync {rsync_opts} {shlex.quote(f'alfspark:{src_rel}')} {shlex.quote(dest_rel)}"
+        elif src == "alfdroid" and dest == "alfspark":
+            mk = f"mkdir -p {shlex.quote(dest_parent)}"
+            cmd = f"ssh alfspark {shlex.quote(mk)} && rsync {rsync_opts} {shlex.quote(src_rel)} {shlex.quote(f'alfspark:{dest_rel}')}"
+        else:
+            err(f"Unsupported copy direction: {src} -> {dest}.")
+        rc = run_rsync_with_progress(cmd)
+        if rc != 0:
+            err(f"Copy failed for {bold(al['name'])} (exit {rc}).")
+        copied += 1
+    if copied:
+        try:
+            call_host(dest, "startScan", timeout=10)
+            ok(f"Copied {copied} album{'s' if copied != 1 else ''} to {dest} and started Navidrome scan.")
+        except (OSError, RuntimeError, FileNotFoundError, ValueError) as e:
+            ok(f"Copied {copied} album{'s' if copied != 1 else ''} to {dest}; scan skipped ({e}).")
+    else:
+        print(dim("Nothing to copy."))
+
+
+def cmd_cp(args, dest="alfdroid"):
+    if len(args) < 2 or args[0] not in ("album", "artist"):
+        err(f"Usage: {cyan('nd cp album <alias|word|#>')} or {cyan('nd cp artist <word|#>')} [--to <host>]")
+    kind = args[0]
+    word = " ".join(args[1:])
+    if kind == "album":
+        query = resolve_alias(word)
+        album = match_one(merged_albums(), query, "album")
+        copy_albums([album], dest=dest)
+    else:
+        artist = match_one(merged_artists(), word, "artist")
+        albums = merged_albums(artist["name"])
+        copy_albums(albums, dest=dest)
 
 
 def main(args):
@@ -1224,6 +1510,9 @@ def main(args):
     shuffle_override = None
     force_refresh = False
     show_host = False
+    show_numbers = False
+    show_offline = False
+    dest_host = "alfdroid"
     while i < len(args):
         a = args[i]
         if a in ("--host", "-H"):
@@ -1238,6 +1527,14 @@ def main(args):
             API = f"http://{HOST}:4533/rest"
             EXPLICIT_HOST = True
             i += 1
+        elif a == "--to":
+            if i + 1 >= len(args):
+                err(f"{bold(a)} needs a server name (e.g. alfdroid or alfspark).")
+            dest_host = args[i + 1]
+            i += 2
+        elif a.startswith("--to="):
+            dest_host = a.split("=", 1)[1]
+            i += 1
         elif a == "--no-shuffle":
             shuffle_override = False
             i += 1
@@ -1249,6 +1546,12 @@ def main(args):
             i += 1
         elif a == "--show-host":
             show_host = True
+            i += 1
+        elif a == "--show-numbers":
+            show_numbers = True
+            i += 1
+        elif a == "--show-offline":
+            show_offline = True
             i += 1
         elif a == "--refresh-cache":
             refresh_albums_cache()
@@ -1273,10 +1576,13 @@ def main(args):
         list_playlists()
         return
     if rest == ["artists"]:
-        list_artists(force_refresh=force_refresh, show_host=show_host)
+        list_artists(force_refresh=force_refresh, show_host=show_host, show_offline=show_offline)
         return
     if rest[0] == "albums":
-        list_albums(" ".join(rest[1:]), force_refresh=force_refresh, show_host=show_host)
+        list_albums(" ".join(rest[1:]), force_refresh=force_refresh, show_host=show_host, show_numbers=show_numbers, show_offline=show_offline)
+        return
+    if rest[0] == "cp":
+        cmd_cp(rest[1:], dest=dest_host)
         return
     if rest[0] == "artist":
         play_artist(" ".join(rest[1:]), shuffle=True if shuffle_override is None else shuffle_override)
