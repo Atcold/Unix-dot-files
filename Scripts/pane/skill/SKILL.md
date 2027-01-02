@@ -46,4 +46,4 @@ Questions go through `pane form <spec>.json`, run from my own shell like the car
 ## Before showing
 
 - Check the facts first: the calendar, the mail, the live page. A card built from a stale note is wrong, and a wrong card costs more than a late one.
-- Look at the pane after drawing (`tmux capture-pane -p -t <pane>`) and fix misalignment before Alf sees it.
+- Look at the pane after drawing (`tmux capture-pane -p -t "$(pane send pane)"`) and fix misalignment before Alf sees it. A row wider than the pane cuts off the status column: shorten the cells. A card taller than the pane splits into even pages by itself, so sections never need trimming to fit.
