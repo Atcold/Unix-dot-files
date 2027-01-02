@@ -44,25 +44,44 @@ def build(spec, sections):
 
 
 def pages(spec, height):
-    """Sections packed into pages of the pane's height: title, blank, header, rule, rows, then four blanks."""
-    out, page, used = [], [], 0
-    for s in spec["sections"]:
-        need = 4 + len(s["rows"]) + (4 if page else 0)
-        if page and used + need > height:
-            out.append(page)
-            page, used, need = [], 0, need - 4
-        page.append(s)
-        used += need
-    return out + [page] if page else out
+    """Sections in as few pages as fit the pane, split so the pages come out as even as possible.
+
+    A section takes its title, a blank, the header, the rule, and its rows; four blanks separate sections.
+    """
+    need = [4 + len(s["rows"]) for s in spec["sections"]]
+    tall = lambda group: sum(group) + 4 * (len(group) - 1)
+    count, used = 1, 0
+    for h in need:
+        if used and used + 4 + h > height:
+            count, used = count + 1, h
+        else:
+            used += (4 if used else 0) + h
+    # Of the ways to cut the sections into that many pages, keep the one whose tallest page is shortest.
+    best = None
+    def cut(start, left, acc):
+        nonlocal best
+        if left == 1:
+            split = acc + [(start, len(need))]
+            worst = max(tall(need[i:j]) for i, j in split)
+            if best is None or worst < best[0]:
+                best = (worst, split)
+            return
+        for end in range(start + 1, len(need) - left + 2):
+            cut(end, left - 1, acc + [(start, end)])
+    cut(0, count, [])
+    return [spec["sections"][i:j] for i, j in best[1]]
 
 
 def screen_for(spec, height, n):
     book = pages(spec, height - 2)
     n = max(0, min(n, len(book) - 1))
-    parts = build(spec, book[n])
-    if len(book) > 1:
-        parts += [Text(), Text(f"{n + 1}/{len(book)}", style=GREY, justify="right")]
-    return Group(*parts), n, len(book)
+    body = Group(*build(spec, book[n]))
+    if len(book) == 1:
+        return Align.center(body, vertical="middle", height=height), n, 1
+    # The page number sits on the pane's last line, under the right edge of the tables.
+    width = console.measure(body).maximum
+    number = Text(f"{n + 1}/{len(book)}".rjust(width), style=GREY)
+    return Group(Align.center(body, vertical="middle", height=height - 1), Align.center(number)), n, len(book)
 
 
 path = sys.argv[1]
@@ -85,7 +104,7 @@ try:
             if spec and redraw:
                 try:
                     view, page, count = screen_for(spec, console.height, page)
-                    screen.update(Align.center(view, vertical="middle", height=console.height))
+                    screen.update(view)
                 except KeyError:
                     pass
                 redraw = False
