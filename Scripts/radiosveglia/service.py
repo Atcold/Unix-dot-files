@@ -494,23 +494,20 @@ def stop_playback(target="both", power_off_tv=True):
 
 
 def scheduler_loop():
+    # Schedule times are one minute before the real start. Every minute, take the next
+    # edition whose real start is still ahead, and fire it once it is 90 s away or less.
     last_fired = None
     while True:
+        time.sleep(60)
         try:
-            nxt = next_broadcast()
+            now = dt.datetime.now()
+            nxt = next_broadcast(now - dt.timedelta(minutes=1))
             if nxt is None:
-                time.sleep(60)
                 continue
             when, date_str, hhmm, target = nxt
             key = f"{date_str} {hhmm}"
-            wait = (when - dt.datetime.now()).total_seconds()
-            if wait > 5:
-                time.sleep(min(wait, 30))
-                continue
-            if wait > 0:
-                time.sleep(wait)
-            if last_fired == key:
-                time.sleep(10)
+            real_start = when + dt.timedelta(minutes=1)
+            if (real_start - now).total_seconds() > 90 or last_fired == key:
                 continue
             last_fired = key
             target = effective_target(date_str, hhmm)
