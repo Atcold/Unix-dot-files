@@ -3,14 +3,15 @@
 `pane` works the side tmux pane beside Claude, where status, questions, and findings are shown instead of in chat. It has four commands.
 
 ```sh
-pane send run 'pane card ~/Work/Scratch/topic/card.json'
+pane card ~/Work/Scratch/topic/card.json
 pane send keys python q
-pane send run 'pane form ~/Work/Scratch/topic/questions.json'
+pane form ~/Work/Scratch/topic/questions.json
 ```
 
 - **`pane send`**: types into the side pane after checking what runs there, so keys meant for a shell never reach another program. `run` types a shell command at the pane's two-line prompt, `keys PROGRAM KEY…` sends tmux key names only while that program is in front, `show PROGRAM [command]` brings a suspended program to the front or starts it, and `pane` prints the side pane's id. When something else is in front, it types nothing and says what it found.
 - **`pane card`**: draws a JSON spec as a status card and redraws it whenever the file changes, so the card is updated by rewriting the file. Sections that do not fit go on further pages, with the page number in grey at the bottom: a trackpad swipe, `j`, or space turns forward, a swipe or `k` back, and a change to the file shows the last page, where a new section lands. `q` closes it.
 - **`pane form`**: shows one answer field per question, each holding a proposal; Enter on Submit writes `<spec>.answers.json` and types a line naming that file into the Claude pane.
+- **Showing without typing**: `pane card` and `pane form`, run from Claude's pane, start in a hidden tmux session and swap places with the side pane's shell, so nothing is typed in the side pane; when they close, the shell swaps back. Run in the side pane itself, or with `--here`, they draw where they are.
 - **`pane serve`**: keeps the pane on a home page and opens each form spec written to `~/.local/state/pane/next.json`.
 
 ## The side pane

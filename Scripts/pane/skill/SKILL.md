@@ -9,7 +9,7 @@ The side pane is where Alf looks; chat only says, in one line, that something is
 
 ## The toolbox
 
-Pick the tool by what is being shown; each one runs in the side pane through `pane send run`.
+Pick the tool by what is being shown. `pane card` and `pane form` put themselves in the side pane; the others run there through `pane send run`.
 
 - **`pane card`**: status, lists, and findings as tables that stay on screen and redraw when the JSON changes.
 - **`pane form`**: questions with an answer field each, sent with one Enter.
@@ -24,7 +24,7 @@ The pane is in Apple Terminal, which draws no images: diagrams are built from te
 
 ## The card
 
-Start the card once per session, with `pane send run 'pane card <file>.json'`, and keep it on screen. Everything shown from then on goes into that same file: a new topic is a new section added below the others, and the sections already there stay. Write the new JSON beside the file and move it into place, and the card redraws by itself. Never quit it to start a second card.
+Start the card once per session with `pane card <file>.json`, run from my own shell: it appears in the side pane with nothing typed there. Keep it on screen. Everything shown from then on goes into that same file: a new topic is a new section added below the others, and the sections already there stay. Write the new JSON beside the file and move it into place, and the card redraws by itself. Never quit it to start a second card.
 
 - **Data first.** Show what exists and what is missing as a table. A decision about data is that table with one question under it.
 - **Only the columns that bear on the point.** Identifiers, course codes, and ids stay out unless the decision turns on them.
@@ -36,7 +36,7 @@ Start the card once per session, with `pane send run 'pane card <file>.json'`, a
 
 ## Questions
 
-Questions go through `pane form`, started with `pane send run 'pane form <spec>.json'`; the answers come back to the pane that sent it.
+Questions go through `pane form <spec>.json`, run from my own shell like the card; the answers come back to my pane.
 
 - Ask only what I cannot find or decide myself. When I already know the answer (the TA of a course, a date in a note), I act and say so instead of asking.
 - Each question carries its own context and sits directly above its answer field. The form's `context` block stays empty.
