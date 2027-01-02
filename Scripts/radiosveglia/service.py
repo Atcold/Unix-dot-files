@@ -228,7 +228,7 @@ def mini_stop():
             log(f"mini_stop dev={dev} exc={exc}")
 
 
-def tv_dlna_soap(action, body, ctrl=TV_CTRL, svc="urn:schemas-upnp-org:service:AVTransport:1"):
+def tv_dlna_soap(action, body, ctrl=TV_CTRL, svc="urn:schemas-upnp-org:service:AVTransport:1", timeout=8):
     xml = (
         '<?xml version="1.0" encoding="utf-8"?>'
         '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
@@ -244,19 +244,20 @@ def tv_dlna_soap(action, body, ctrl=TV_CTRL, svc="urn:schemas-upnp-org:service:A
             "SOAPAction": f'"{svc}#{action}"',
         },
     )
-    with urllib.request.urlopen(req, timeout=8) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         resp = r.read().decode(errors="replace")
         log(f"tv_dlna {action}: {r.status}")
         return resp
 
 
-def tv_get_volume():
+def tv_get_volume(timeout=8):
     try:
         resp = tv_dlna_soap(
             "GetVolume",
             "<InstanceID>0</InstanceID><Channel>Master</Channel>",
             ctrl=TV_RENDER_CTRL,
             svc="urn:schemas-upnp-org:service:RenderingControl:1",
+            timeout=timeout,
         )
         m = re.search(r"<CurrentVolume>(\d+)</CurrentVolume>", resp)
         return int(m.group(1)) if m else None
@@ -302,9 +303,9 @@ def battery():
     return {"level": level, "charging": charging, "low": level <= BATTERY_LOW and not charging}
 
 
-def tv_online():
+def tv_online(timeout=2):
     try:
-        with urllib.request.urlopen(f"http://{TV_IP}:9197/dmr", timeout=2):
+        with urllib.request.urlopen(f"http://{TV_IP}:9197/dmr", timeout=timeout):
             return True
     except Exception:
         return False
@@ -578,6 +579,7 @@ class APIHandler(BaseHTTPRequestHandler):
             return
         if self.path == "/status":
             nxt = next_broadcast()
+            online = tv_online(timeout=0.3)
             with LOCK:
                 data = {
                     "now": dt.datetime.now().isoformat(timespec="seconds"),
@@ -601,8 +603,8 @@ class APIHandler(BaseHTTPRequestHandler):
                     "skip_dates": STATE["skip_dates"],
                     "last_run": STATE["last_run"],
                     "last_error": STATE["last_error"],
-                    "tv_online": tv_online(),
-                    "tv_volume": tv_get_volume() if tv_online() else None,
+                    "tv_online": online,
+                    "tv_volume": tv_get_volume(timeout=0.5) if online else None,
                     "battery": battery(),
                 }
             self._send_json(200, data)
